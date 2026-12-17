@@ -684,9 +684,34 @@ pub const Cloud = struct {
         var ranges: [16]CharRange = undefined;
         var num_ranges: usize = 0;
 
-        if (charset == .NONE or charset == .DEFAULT or charset == .EXTENDED_DEFAULT) {
+        if (charset == .NONE or charset == .DEFAULT) {
             // Default ASCII printable characters
             ranges[num_ranges] = .{ .start = 33, .end = 126 };
+            num_ranges += 1;
+        } else if (charset == .EXTENDED_DEFAULT) {
+            // ASCII plus Latin-1 symbols and accented letters
+            ranges[num_ranges] = .{ .start = 33, .end = 126 };
+            num_ranges += 1;
+            ranges[num_ranges] = .{ .start = 0xA1, .end = 0xAC };
+            num_ranges += 1;
+            ranges[num_ranges] = .{ .start = 0xAE, .end = 0xFF }; // skips the invisible soft hyphen
+            num_ranges += 1;
+        } else if (charset == .ENGLISH_LETTERS) {
+            ranges[num_ranges] = .{ .start = 'A', .end = 'Z' };
+            num_ranges += 1;
+            ranges[num_ranges] = .{ .start = 'a', .end = 'z' };
+            num_ranges += 1;
+        } else if (charset == .ENGLISH_DIGITS) {
+            ranges[num_ranges] = .{ .start = '0', .end = '9' };
+            num_ranges += 1;
+        } else if (charset == .ENGLISH_PUNCTUATION) {
+            ranges[num_ranges] = .{ .start = '!', .end = '/' };
+            num_ranges += 1;
+            ranges[num_ranges] = .{ .start = ':', .end = '@' };
+            num_ranges += 1;
+            ranges[num_ranges] = .{ .start = '[', .end = '`' };
+            num_ranges += 1;
+            ranges[num_ranges] = .{ .start = '{', .end = '~' };
             num_ranges += 1;
         } else if (charset == .KATAKANA) {
             // Half-width Katakana: U+FF66 to U+FF9D (single cell width, no horizontal jitter)

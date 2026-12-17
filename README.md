@@ -13,7 +13,7 @@
 - Multiple character sets:
   - Mix (default: 60% Katakana, 20% Cyrillic, 12% Braille, 8% ASCII)
   - Katakana (Japanese)
-  - ASCII, Extended ASCII
+  - ASCII, Extended ASCII (adds accented letters and symbols)
   - English (letters, digits, punctuation)
   - Cyrillic (Russian)
   - Greek

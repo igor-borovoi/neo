@@ -3,6 +3,7 @@ const types = @import("types.zig");
 const cloud_mod = @import("cloud.zig");
 const Cloud = cloud_mod.Cloud;
 const time = @import("time.zig");
+const controls = @import("controls.zig");
 const template = @import("template.zig");
 const Editor = @import("editor.zig").Editor;
 const MessageLayer = @import("message.zig").MessageLayer;
@@ -104,6 +105,20 @@ pub fn main(init: std.process.Init) !void {
     }
     if (!seen[0] or !seen[1]) @panic("getChar does not reach the whole charset");
     std.debug.print("getChar coverage test passed!\n", .{});
+
+    // No two charsets may produce the same characters (some once fell back to ASCII)
+    var pools: [controls.CHARSET_CYCLE.len][types.CHAR_POOL_SIZE]u21 = undefined;
+    for (controls.CHARSET_CYCLE, 0..) |charset, i| {
+        cloud.setCharset(charset);
+        for (cloud.char_pool.items, 0..) |entry, j| pools[i][j] = entry.codepoint;
+        for (pools[0..i], 0..) |*other, k| {
+            if (std.mem.eql(u21, other, &pools[i])) {
+                std.debug.print("{s} and {s} are the same\n", .{ controls.charsetName(charset), controls.charsetName(controls.CHARSET_CYCLE[k]) });
+                @panic("duplicate charsets");
+            }
+        }
+    }
+    std.debug.print("charsets differ test passed!\n", .{});
 
     // Message layout must never fail or write outside the mask, at any size
     var layer = MessageLayer{};
