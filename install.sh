@@ -103,7 +103,14 @@ fi
 
 # --- Run in-place (no install) ---
 if [ "${NEO_NO_INSTALL:-}" = "1" ]; then
-  "$TARGET_PATH" "$@"
+  # With "curl ... | bash", stdin is the pipe carrying this script. The program
+  # would read the rest of the script as keystrokes and quit, so give it the
+  # terminal as its keyboard instead.
+  if [ ! -t 0 ] && [ -r /dev/tty ]; then
+    "$TARGET_PATH" "$@" </dev/tty
+  else
+    "$TARGET_PATH" "$@"
+  fi
   rm -rf "$TARGET_DIR"
   exit 0
 fi
