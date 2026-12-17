@@ -12,6 +12,13 @@ pub const DEFAULT_SPEED: f32 = 20.0;
 const CHARS_PER_SEC_PER_SPEED: f32 = 0.25;
 const SPEED_STEP: f32 = 1.0;
 
+const StartupSettings = struct {
+    speed: f32 = DEFAULT_SPEED,
+    color: types.Color = .GREEN,
+    charset: types.Charset = .MIX,
+    message: std.ArrayList(u8) = .empty,
+};
+
 pub const Cloud = struct {
     allocator: std.mem.Allocator,
     io: time.Io,
@@ -54,6 +61,7 @@ pub const Cloud = struct {
     max_droplets_per_column: u8 = 2,
     default_to_ascii: bool = false,
     message: MessageLayer = .{},
+    startup: StartupSettings = .{},
     last_rain_time: time.Instant = undefined,
 
     last_glitch_time: time.Instant = undefined,
@@ -133,24 +141,30 @@ pub const Cloud = struct {
             self.last_time = cur_time;
         }
 
-        pub fn draw(self: *Droplet, cur_time: time.Instant, draw_everything: bool) void {
-            _ = cur_time;
+        /// Erase behind the tail. Must run for every droplet before any is drawn,
+        /// or one droplet would blank or uncover part of another for a frame.
+        pub fn eraseTail(self: *Droplet) void {
             const cloud = self.p_cloud orelse return;
-
-            const head_int = @as(i32, @intFromFloat(@floor(self.head_pos)));
             const tail_int = @as(i32, @intFromFloat(@floor(self.getTailPos())));
-            const axis_limit_i32: i32 = @as(i32, cloud.lines);
 
             // Erase the positions the tail has passed since the last frame.
             // The tail may enter the screen by more than one row at a time.
             var erase_pos = @max(self.last_drawn_tail + 1, 0);
-            const erase_end = @min(tail_int + 1, axis_limit_i32);
+            const erase_end = @min(tail_int + 1, @as(i32, cloud.lines));
             while (erase_pos < erase_end) : (erase_pos += 1) {
                 const line: u16 = @intCast(erase_pos);
                 const stays = cloud.messageState(line, self.bound_col) == .letter;
                 cloud.message.leave(line, self.bound_col, self.char_pool_idx, stays);
                 if (!stays) cloud.eraseCell(line, self.bound_col);
             }
+        }
+
+        pub fn draw(self: *Droplet, draw_everything: bool) void {
+            const cloud = self.p_cloud orelse return;
+
+            const head_int = @as(i32, @intFromFloat(@floor(self.head_pos)));
+            const tail_int = @as(i32, @intFromFloat(@floor(self.getTailPos())));
+            const axis_limit_i32: i32 = @as(i32, cloud.lines);
 
             // Calculate visible range (clipped to screen).
             const visible_start = @max(tail_int + 1, 0);
@@ -210,6 +224,7 @@ pub const Cloud = struct {
         self.color_pair_map = std.ArrayList(c_int).initCapacity(allocator, 0) catch @panic("OOM");
         self.col_stat = std.ArrayList(types.ColumnStatus).initCapacity(allocator, 0) catch @panic("OOM");
         self.message = .{};
+        self.startup = .{};
         self.usr_colors = std.ArrayList(types.ColorContent).initCapacity(allocator, 0) catch @panic("OOM");
         self.current_attr = null;
 
@@ -266,6 +281,7 @@ pub const Cloud = struct {
         self.color_pair_map.deinit(self.allocator);
         self.col_stat.deinit(self.allocator);
         self.message.deinit(self.allocator);
+        self.startup.message.deinit(self.allocator);
         self.usr_colors.deinit(self.allocator);
     }
 
@@ -302,19 +318,22 @@ pub const Cloud = struct {
             term.clearScreen();
         }
 
+        // In this order, so that each cell ends the frame in its final state
+        for (self.active_droplets.items) |idx| {
+            const droplet = &self.droplets.items[idx];
+            droplet.advance(cur_time);
+            droplet.eraseTail();
+        }
         self.drawMessageTrail();
 
-        // Update and draw all active droplets
+        // Draw all active droplets and drop the ones that have left the screen
         // Use index-based iteration to allow removal during iteration
         var i: usize = 0;
         while (i < self.active_droplets.items.len) {
             const droplet_idx = self.active_droplets.items[i];
             const droplet = &self.droplets.items[droplet_idx];
 
-            droplet.advance(cur_time);
-            // Always draw even when the droplet just died so the erase pass runs
-            // and clears any characters remaining at the bottom of the screen.
-            droplet.draw(cur_time, self.force_draw_everything);
+            droplet.draw(self.force_draw_everything);
 
             if (!droplet.is_alive) {
                 self.col_stat.items[droplet.bound_col].num_droplets -= 1;
@@ -337,7 +356,7 @@ pub const Cloud = struct {
         term.clearScreen();
         self.drawMessageTrail();
         for (self.active_droplets.items) |idx| {
-            self.droplets.items[idx].draw(self.last_rain_time, true);
+            self.droplets.items[idx].draw(true);
         }
         self.force_draw_everything = false;
     }
@@ -352,7 +371,7 @@ pub const Cloud = struct {
             const line: u16 = @intCast(i / self.cols);
             const col: u16 = @intCast(i % self.cols);
             if (self.messageState(line, col) == .letter) {
-                self.applyAttr(self.letterAttr());
+                self.applyAttr(self.letterAttr(0.0));
                 term.putEntry(line, col, self.getChar(line, left - 1));
                 lit.* = true;
             } else if (lit.*) {
@@ -368,8 +387,18 @@ pub const Cloud = struct {
         return self.message.cellState(line, col, cellHash(line, col, 1));
     }
 
-    fn letterAttr(self: *const Cloud) types.CharAttr {
-        return .{ .color_pair = @max(self.num_color_pairs - 1, 1), .is_bold = true };
+    /// Streams keep their gradient inside letters, so they visibly fall through
+    /// them, but only over the bright half of the palette. `brightness` is 1 right
+    /// behind the head and 0 at the tail, which is also what a letter keeps
+    /// glowing at until the next stream passes.
+    fn letterAttr(self: *const Cloud, brightness: f32) types.CharAttr {
+        const brightest = @max(self.num_color_pairs - 1, 1);
+        const dimmest = @min(@max(@divTrunc(self.num_color_pairs, 2), 2), brightest);
+        const range: f32 = @floatFromInt(brightest - dimmest);
+        return .{
+            .color_pair = dimmest + @as(c_int, @intFromFloat(@round(brightness * range))),
+            .is_bold = true,
+        };
     }
 
     fn eraseCell(self: *Cloud, line: u16, col: u16) void {
@@ -507,6 +536,27 @@ pub const Cloud = struct {
 
         // Schedule first glitch based on terminal size
         self.scheduleNextGlitch();
+    }
+
+    /// Remember the current settings as the ones `restart` goes back to.
+    pub fn saveStartupSettings(self: *Cloud) !void {
+        self.startup.speed = self.speed;
+        self.startup.color = self.color;
+        self.startup.charset = self.charset;
+        self.startup.message.clearRetainingCapacity();
+        try self.startup.message.appendSlice(self.allocator, self.message.template.items);
+    }
+
+    /// Start over as launched, undoing changes made with the keys.
+    pub fn restart(self: *Cloud) !void {
+        self.setSpeed(self.startup.speed);
+        self.charset = self.startup.charset;
+        try self.setMessage(self.startup.message.items);
+        try self.reset();
+        try self.setColor(self.startup.color);
+        self.pause = false;
+        self.raining = true;
+        self.force_draw_everything = true;
     }
 
     /// Adapt to a new screen size, keeping the streams that still fit.
@@ -1534,7 +1584,8 @@ pub const Cloud = struct {
         switch (self.messageState(line, col)) {
             .normal => {},
             .letter => if (ct != .HEAD) {
-                attr.* = self.letterAttr();
+                const behind = @as(f32, @floatFromInt(dist_from_head)) / @as(f32, @floatFromInt(@max(length, 1)));
+                attr.* = self.letterAttr(1.0 - @min(behind, 1.0));
             },
             // Calm the rest of the rain so the letters stand out
             .backdrop => {

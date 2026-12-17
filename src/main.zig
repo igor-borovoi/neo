@@ -158,11 +158,10 @@ fn simpleMatrixMode(target_fps: f32, io: std.Io) !void {
     }
 }
 
-fn resetCloud(cloud: *Cloud) void {
-    cloud.reset() catch |err| {
-        std.debug.print("Reset failed: {}\n", .{err});
+fn restartCloud(cloud: *Cloud) void {
+    cloud.restart() catch |err| {
+        std.debug.print("Restart failed: {}\n", .{err});
     };
-    cloud.force_draw_everything = true;
 }
 
 fn resizeCloud(cloud: *Cloud) void {
@@ -217,10 +216,7 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
             notification.setMessage(msg, 5, now);
         },
         .char => |ch| switch (ch) {
-            ' ' => {
-                resetCloud(cloud);
-                cloud.pause = false;
-            },
+            ' ' => restartCloud(cloud),
             'p' => cloud.togglePause(),
             '\r', '\n' => editor.open(cloud.message.template.items),
             'c' => {
@@ -532,6 +528,7 @@ pub fn main(init: std.process.Init) !void {
     // Initialize colors after reset (needs terminal dimensions)
     const color_to_use = requested_color orelse .GREEN;
     try cloud.setColor(color_to_use);
+    try cloud.saveStartupSettings();
 
     // Benchmark tracking
     const benchmark_mode = benchmark_seconds != null;

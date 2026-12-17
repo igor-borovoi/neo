@@ -219,7 +219,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 - `q` - Quit
 - `ESC` - Quit (in the browser: pause/resume, same as `p`)
 - `p` - Pause/Resume
-- `Space` - Restart the animation
+- `Space` - Restart with the original settings (speed, colors, charset and message)
 - `Enter` - Add or edit the message (`Enter` shows it, `Esc` cancels, empty text removes it)
 - `↑` / `↓` - Increase/decrease speed
 - `←` / `→` - Cycle through charsets

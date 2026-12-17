@@ -46,6 +46,7 @@ const atlas = document.createElement("canvas");
 const atlasCtx = atlas.getContext("2d");
 const tiles = new Map();
 let message = "";
+let startupMessage = "";
 let exited = false;
 
 async function main() {
@@ -78,7 +79,7 @@ async function main() {
   wasm.neoInit(seed[0], seed[1], colorId, charsetId, speed);
   syncLocalTime();
   if (params.has("message")) {
-    message = params.get("message");
+    message = startupMessage = params.get("message");
     wasm.neoSetMessage(writeMessage(message));
   }
   resize();
@@ -250,7 +251,11 @@ function onKey(e) {
       if (wasm.neoPaused()) notify(" Paused - press Esc to resume ", 0);
       else hideNotification();
       break;
-    case 2: exited = false; hideNotification(); break;
+    case 2: // restarted with the settings from the URL
+      exited = false;
+      message = startupMessage;
+      hideNotification();
+      break;
     case 3: notify(" Speed: " + Math.round(wasm.neoSpeed()) + " "); break;
     case 4: notify(" Charset: " + wasmString(wasm.neoCharsetNamePtr(), wasm.neoCharsetNameLen()) + " "); break;
     case 5: exit(); break;

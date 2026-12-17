@@ -30,6 +30,8 @@ export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, sp
     color = std.enums.fromInt(types.Color, color_id) orelse .GREEN;
     color_name = controls.colorName(color);
     if (speed > 0) cloud.setSpeed(speed);
+    cloud.color = color;
+    cloud.saveStartupSettings() catch return;
 }
 
 /// The host writes UTF-8 text here, then calls `neoSetMessage` with its length
@@ -44,6 +46,7 @@ export fn neoMessageBufLen() u32 {
 
 export fn neoSetMessage(len: u32) void {
     cloud.setMessage(message_buf[0..@min(len, message_buf.len)]) catch return;
+    cloud.saveStartupSettings() catch return;
 }
 
 /// Replace the message and resume if paused; length 0 removes it.
@@ -72,10 +75,10 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
     setClock(now_ms);
     const result: KeyResult = switch (code) {
         ' ' => blk: {
-            cloud.reset() catch break :blk .none;
-            cloud.force_draw_everything = true;
-            cloud.raining = true;
-            cloud.pause = false;
+            cloud.restart() catch break :blk .none;
+            color = cloud.color;
+            color_name = controls.colorName(color);
+            charset_name = controls.charsetName(cloud.charset);
             break :blk .reset;
         },
         'q' => blk: {
