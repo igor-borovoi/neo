@@ -147,11 +147,9 @@ pub const Cloud = struct {
             const erase_end = @min(tail_int + 1, axis_limit_i32);
             while (erase_pos < erase_end) : (erase_pos += 1) {
                 const line: u16 = @intCast(erase_pos);
-                if (cloud.messageState(line, self.bound_col) == .letter) {
-                    cloud.message.hold(line, self.bound_col, self.char_pool_idx);
-                } else {
-                    cloud.eraseCell(line, self.bound_col);
-                }
+                const stays = cloud.messageState(line, self.bound_col) == .letter;
+                cloud.message.leave(line, self.bound_col, self.char_pool_idx, stays);
+                if (!stays) cloud.eraseCell(line, self.bound_col);
             }
 
             // Calculate visible range (clipped to screen).
@@ -295,6 +293,7 @@ pub const Cloud = struct {
         }
 
         self.message.advance(cur_time.since(self.last_rain_time));
+        self.message.tick(self.allocator, time.localSeconds(self.io)) catch {};
         self.last_rain_time = cur_time;
 
         self.spawnDroplets(cur_time);
@@ -303,7 +302,7 @@ pub const Cloud = struct {
             term.clearScreen();
         }
 
-        self.drawHeldMessage();
+        self.drawMessageTrail();
 
         // Update and draw all active droplets
         // Use index-based iteration to allow removal during iteration
@@ -336,7 +335,7 @@ pub const Cloud = struct {
     /// Repaint the current state without advancing it, for changes made while paused.
     fn redraw(self: *Cloud) void {
         term.clearScreen();
-        self.drawHeldMessage();
+        self.drawMessageTrail();
         for (self.active_droplets.items) |idx| {
             self.droplets.items[idx].draw(self.last_rain_time, true);
         }
@@ -344,24 +343,25 @@ pub const Cloud = struct {
     }
 
     /// Draw the characters streams have left inside message letters, and erase
-    /// them as the message dissolves. Runs before the droplets, which draw on top.
-    fn drawHeldMessage(self: *Cloud) void {
-        if (!self.message.any_held) return;
-        var any = false;
-        for (self.message.held.items, 0..) |*held, i| {
-            if (held.* == 0) continue;
+    /// them where the message dissolves or changes. Runs before the droplets,
+    /// which draw on top.
+    fn drawMessageTrail(self: *Cloud) void {
+        if (!self.message.any_trail) return;
+        for (self.message.trail.items, self.message.lit.items, 0..) |left, *lit, i| {
+            if (left == 0) continue;
             const line: u16 = @intCast(i / self.cols);
             const col: u16 = @intCast(i % self.cols);
             if (self.messageState(line, col) == .letter) {
                 self.applyAttr(self.letterAttr());
-                term.putEntry(line, col, self.getChar(line, held.* - 1));
-                any = true;
-            } else {
-                held.* = 0;
+                term.putEntry(line, col, self.getChar(line, left - 1));
+                lit.* = true;
+            } else if (lit.*) {
                 self.eraseCell(line, col);
+                lit.* = false;
             }
         }
-        self.message.any_held = any;
+        // Fully dissolved: the rain develops the text anew next time
+        if (self.message.intensity <= 0.0) self.message.clearTrail();
     }
 
     fn messageState(self: *const Cloud, line: u16, col: u16) message_mod.CellState {
@@ -495,7 +495,7 @@ pub const Cloud = struct {
         try self.buildCharacterPool();
         try self.buildGlitchPool();
 
-        try self.message.layout(self.allocator, self.lines, self.cols);
+        try self.message.layout(self.allocator, self.lines, self.cols, time.localSeconds(self.io));
 
         // Initialize timestamps
         const now = time.Instant.now(self.io);
@@ -609,16 +609,17 @@ pub const Cloud = struct {
         self.updateDropletSpeeds();
     }
 
-    /// Text revealed by the rain as large highlighted letters. Call before reset().
+    /// Text revealed by the rain as large highlighted letters, with optional
+    /// {time}, {date} and {until:HH:mm} placeholders. Call before reset().
     pub fn setMessage(self: *Cloud, message: []const u8) !void {
-        try self.message.setText(self.allocator, message);
+        try self.message.setTemplate(self.allocator, message);
     }
 
     /// Replace the message while it is raining and reveal it right away.
     /// Empty text removes it.
     pub fn showMessage(self: *Cloud, message: []const u8) !void {
         try self.setMessage(message);
-        try self.message.layout(self.allocator, self.lines, self.cols);
+        try self.message.layout(self.allocator, self.lines, self.cols, time.localSeconds(self.io));
         self.message.startNow();
         self.force_draw_everything = true;
     }

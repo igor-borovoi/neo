@@ -36,6 +36,7 @@ Time and I/O go through `std.Io` in Zig 0.16. `src/time.zig` is a thin compat sh
 - **wasm_main.zig** - WebAssembly exports (`neoInit`/`neoReset`/`neoFrame`/`neoOnKey`/...); the JS host owns the requestAnimationFrame loop and reads draw ops as (pos, codepoint, rgb|bold) u32 triples from wasm memory
 - **controls.zig** - Charset and color cycle order and names, shared by main.zig and wasm_main.zig
 - **message.zig** - `MessageLayer`: hidden big-letter mask (5x7 font, word wrap, auto scale, timing). `Cloud.getAttr` highlights rain inside letters and dims the rest; letter cells hold their character after a stream passes
+- **template.zig** - Expands `{time}` / `{date}` (optionally `{time:HH:mm}`) and the `{until:18:00}` countdown in messages; local time comes from `time.localSeconds`
 - **editor.zig** - Centered TUI box for editing the message (native only; the web page uses an HTML input)
 - **types.zig** - Enums and type definitions (Charset, Color, ColorMode, etc.)
 - **benchmark.zig** - Performance benchmarking utilities

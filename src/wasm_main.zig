@@ -149,6 +149,12 @@ export fn neoColorNameLen() u32 {
     return @intCast(color_name.len);
 }
 
+/// Local wall-clock time as seconds since 1970, for {time} and {date}. The host
+/// sets it before the first message and on every frame.
+export fn neoSetLocalTime(seconds: f64) void {
+    time.setWasmLocalSeconds(@intFromFloat(seconds));
+}
+
 fn setClock(now_ms: f64) void {
     time.setWasmClock(@intFromFloat(now_ms * std.time.ns_per_ms));
 }

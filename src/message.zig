@@ -1,8 +1,9 @@
 //! Hidden message layer: big letters that exist only as a mask over the
 //! screen. `Cloud.getAttr` brightens the rain where it passes through a letter
 //! and dims it elsewhere. Letter cells also keep their character after the
-//! stream has moved on ("held"), so the rain gradually develops the text.
+//! stream has moved on, so the rain gradually develops the text.
 const std = @import("std");
+const template_mod = @import("template.zig");
 
 const GLYPH_W = 5;
 const GLYPH_H = 7;
@@ -21,60 +22,104 @@ const MAX_STEP_MS = 250;
 pub const CellState = enum { normal, letter, backdrop };
 
 pub const MessageLayer = struct {
+    /// As typed, including placeholders
+    template: std.ArrayList(u8) = .empty,
+    /// What is on screen: placeholders filled in, reduced to the font's characters
     text: std.ArrayList(u8) = .empty,
+    /// The text contains placeholders, so it changes and stays up once shown
+    dynamic: bool = false,
+    local_seconds: i64 = 0,
     mask: std.ArrayList(bool) = .empty,
-    /// Per cell: char pool index + 1 of the character left behind, 0 if none
-    held: std.ArrayList(u16) = .empty,
-    any_held: bool = false,
+    /// Per cell: char pool index + 1 of the last character a stream left there,
+    /// 0 if none has passed. Covers the whole screen, not just letters, so that a
+    /// ticking clock can light its new digits at once.
+    trail: std.ArrayList(u16) = .empty,
+    any_trail: bool = false,
+    /// Cells showing their trail character right now
+    lit: std.ArrayList(bool) = .empty,
+    lines: usize = 0,
     cols: usize = 0,
     elapsed_ns: u64 = 0,
     /// 0 = hidden, 1 = fully shown
     intensity: f32 = 0.0,
 
     pub fn deinit(self: *MessageLayer, allocator: std.mem.Allocator) void {
+        self.template.deinit(allocator);
         self.text.deinit(allocator);
         self.mask.deinit(allocator);
-        self.held.deinit(allocator);
+        self.trail.deinit(allocator);
+        self.lit.deinit(allocator);
     }
 
-    /// Takes UTF-8. The font covers ASCII, lowercase is shown as uppercase and
-    /// anything else becomes '?'. Takes effect at the next `layout`.
-    pub fn setText(self: *MessageLayer, allocator: std.mem.Allocator, text: []const u8) !void {
+    /// Set the text as typed, which may contain placeholders (see template.zig).
+    /// Takes effect at the next `layout`.
+    pub fn setTemplate(self: *MessageLayer, allocator: std.mem.Allocator, template: []const u8) !void {
+        self.template.clearRetainingCapacity();
+        try self.template.appendSlice(allocator, template);
+    }
+
+    /// Start the message over for a screen size.
+    pub fn layout(self: *MessageLayer, allocator: std.mem.Allocator, lines: usize, cols: usize, local_seconds: i64) !void {
+        self.elapsed_ns = 0;
+        self.intensity = 0.0;
+        self.lines = lines;
+        self.cols = cols;
+        self.local_seconds = local_seconds;
+        try self.render(allocator);
+
+        try self.mask.resize(allocator, lines * cols);
+        try self.trail.resize(allocator, lines * cols);
+        try self.lit.resize(allocator, lines * cols);
+        self.clearTrail();
+        self.paintText();
+    }
+
+    /// Update placeholders. Only a changed text repaints the mask.
+    pub fn tick(self: *MessageLayer, allocator: std.mem.Allocator, local_seconds: i64) !void {
+        if (!self.dynamic or local_seconds == self.local_seconds) return;
+        self.local_seconds = local_seconds;
+        try self.render(allocator);
+        self.paintText();
+    }
+
+    /// The font covers ASCII, lowercase is shown as uppercase and anything else
+    /// becomes '?'.
+    fn render(self: *MessageLayer, allocator: std.mem.Allocator) !void {
         self.text.clearRetainingCapacity();
-        for (text) |byte| {
+        self.dynamic = try template_mod.expand(allocator, &self.text, self.template.items, self.local_seconds);
+        var len: usize = 0;
+        for (self.text.items) |byte| {
             if (byte & 0xC0 == 0x80) continue; // UTF-8 continuation byte
             const upper = std.ascii.toUpper(byte);
-            const shown: u8 = if (std.ascii.isWhitespace(byte)) ' ' else if (upper >= ' ' and upper <= '_') upper else '?';
-            try self.text.append(allocator, shown);
+            self.text.items[len] = if (std.ascii.isWhitespace(byte)) ' ' else if (upper >= ' ' and upper <= '~') upper else '?';
+            len += 1;
         }
-        const trimmed = std.mem.trim(u8, self.text.items, " ");
+        const trimmed = std.mem.trim(u8, self.text.items[0..len], " ");
         std.mem.copyForwards(u8, self.text.items, trimmed);
         self.text.shrinkRetainingCapacity(trimmed.len);
     }
 
-    /// Rebuild the mask for a screen size, using the largest letters that fit.
-    pub fn layout(self: *MessageLayer, allocator: std.mem.Allocator, lines: usize, cols: usize) !void {
-        self.elapsed_ns = 0;
-        self.intensity = 0.0;
-        self.cols = cols;
-        self.any_held = false;
-        if (self.text.items.len == 0) return;
-
-        try self.mask.resize(allocator, lines * cols);
+    /// Rebuild the mask, using the largest letters that fit.
+    fn paintText(self: *MessageLayer) void {
         @memset(self.mask.items, false);
-        try self.held.resize(allocator, lines * cols);
-        @memset(self.held.items, 0);
+        if (self.text.items.len == 0) return;
 
         // Terminal cells are about twice as tall as wide, so prefer 2:1 pixels
         // and fall back to narrower ones before dropping a size.
         var sy: usize = MAX_SCALE;
         while (sy > 0) : (sy -= 1) {
             for ([_]usize{ 2 * sy, (3 * sy + 1) / 2 }) |sx| {
-                if (self.fits(lines, cols, sx, sy)) return self.paint(lines, cols, sx, sy);
+                if (self.fits(self.lines, self.cols, sx, sy)) return self.paint(self.lines, self.cols, sx, sy);
             }
         }
         // Last resort: narrow letters, breaking words and clipping if needed
-        self.paint(lines, cols, 1, 1);
+        self.paint(self.lines, self.cols, 1, 1);
+    }
+
+    pub fn clearTrail(self: *MessageLayer) void {
+        @memset(self.trail.items, 0);
+        @memset(self.lit.items, false);
+        self.any_trail = false;
     }
 
     /// Skip the initial delay, for a message entered while it is already raining.
@@ -82,15 +127,19 @@ pub const MessageLayer = struct {
         self.elapsed_ns = START_DELAY_MS * std.time.ns_per_ms;
     }
 
-    pub fn hold(self: *MessageLayer, line: usize, col: usize, char_pool_idx: u16) void {
-        self.held.items[line * self.cols + col] = char_pool_idx + 1;
-        self.any_held = true;
+    /// Record that a stream's tail passed a cell. `stays` if it keeps its character.
+    pub fn leave(self: *MessageLayer, line: usize, col: usize, char_pool_idx: u16, stays: bool) void {
+        if (self.intensity <= 0.0) return;
+        const idx = line * self.cols + col;
+        self.trail.items[idx] = char_pool_idx + 1;
+        self.lit.items[idx] = stays;
+        self.any_trail = true;
     }
 
     pub fn advance(self: *MessageLayer, step_ns: u64) void {
         if (self.text.items.len == 0) return;
         self.elapsed_ns += @min(step_ns, MAX_STEP_MS * std.time.ns_per_ms);
-        self.intensity = intensityAt(self.elapsed_ns / std.time.ns_per_ms);
+        self.intensity = intensityAt(self.elapsed_ns / std.time.ns_per_ms, self.dynamic);
     }
 
     /// `noise` is a stable per-cell value: cells join and leave the message at
@@ -123,7 +172,7 @@ pub const MessageLayer = struct {
         while (it.next()) |row| : (top += ADVANCE_Y * sy) {
             const left = (cols -| (row.len * ADVANCE_X - 1) * sx) / 2;
             for (row, 0..) |ch, i| {
-                const glyph = font[ch - ' '];
+                const glyph = glyphFor(ch);
                 for (0..GLYPH_W * sx) |dx| {
                     for (0..GLYPH_H * sy) |dy| {
                         if ((glyph[dx / sx] >> @intCast(dy / sy)) & 1 == 0) continue;
@@ -141,8 +190,9 @@ fn charsPerRow(cols: usize, sx: usize) usize {
     return (cols + sx) / (ADVANCE_X * sx);
 }
 
-fn intensityAt(elapsed_ms: u64) f32 {
+fn intensityAt(elapsed_ms: u64, stay: bool) f32 {
     if (elapsed_ms < START_DELAY_MS) return 0.0;
+    if (stay and elapsed_ms >= START_DELAY_MS + FADE_MS) return 1.0;
     const t = (elapsed_ms - START_DELAY_MS) % (FADE_MS + HOLD_MS + FADE_MS + GAP_MS);
     const fade: f32 = FADE_MS;
     if (t < FADE_MS) return @as(f32, @floatFromInt(t)) / fade;
@@ -174,6 +224,18 @@ const RowIterator = struct {
         return std.mem.trimEnd(u8, self.text[start..end], " ");
     }
 };
+
+fn glyphFor(ch: u8) [GLYPH_W]u8 {
+    return switch (ch) {
+        ' '...'_' => font[ch - ' '],
+        '{' => .{ 0x00, 0x08, 0x36, 0x41, 0x00 },
+        '|' => .{ 0x00, 0x00, 0x77, 0x00, 0x00 },
+        '}' => .{ 0x00, 0x41, 0x36, 0x08, 0x00 },
+        '~' => .{ 0x02, 0x01, 0x02, 0x04, 0x02 },
+        '`' => .{ 0x00, 0x01, 0x02, 0x04, 0x00 },
+        else => font['?' - ' '],
+    };
+}
 
 /// 5x7 font for ' '..'_'. Each byte is a column, lowest bit at the top.
 const font = [_][GLYPH_W]u8{

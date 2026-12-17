@@ -51,3 +51,50 @@ pub fn nanoTimestamp(io: Io) i128 {
         return std.Io.Clock.now(.real, io).nanoseconds;
     }
 }
+
+var wasm_local_seconds: i64 = 0;
+
+pub fn setWasmLocalSeconds(seconds: i64) void {
+    wasm_local_seconds = seconds;
+}
+
+/// Wall-clock time in the local time zone, as seconds since 1970.
+pub fn localSeconds(io: Io) i64 {
+    if (comptime is_wasm) return wasm_local_seconds;
+    const utc: i64 = @intCast(@divFloor(nanoTimestamp(io), std.time.ns_per_s));
+    return utc + utcOffsetSeconds(utc);
+}
+
+fn utcOffsetSeconds(utc: i64) i64 {
+    if (comptime builtin.target.os.tag == .windows) {
+        var utc_ft: win.FILETIME = undefined;
+        var local_ft: win.FILETIME = undefined;
+        win.GetSystemTimeAsFileTime(&utc_ft);
+        if (win.FileTimeToLocalFileTime(&utc_ft, &local_ft) == 0) return 0;
+        // FILETIME counts 100 ns ticks
+        return @divTrunc(win.ticks(local_ft) - win.ticks(utc_ft), 10_000_000);
+    } else {
+        var tm: libc.Tm = undefined;
+        const t: c_long = @intCast(utc);
+        return if (libc.localtime_r(&t, &tm) == null) 0 else tm.gmtoff;
+    }
+}
+
+const win = struct {
+    const FILETIME = extern struct { low: u32, high: u32 };
+    extern "kernel32" fn GetSystemTimeAsFileTime(ft: *FILETIME) callconv(.winapi) void;
+    extern "kernel32" fn FileTimeToLocalFileTime(utc: *const FILETIME, local: *FILETIME) callconv(.winapi) c_int;
+    fn ticks(ft: FILETIME) i64 {
+        return @bitCast((@as(u64, ft.high) << 32) | ft.low);
+    }
+};
+
+const libc = struct {
+    /// Layout shared by glibc, musl, macOS and the BSDs
+    const Tm = extern struct {
+        fields: [9]c_int,
+        gmtoff: c_long,
+        zone: ?[*:0]const u8,
+    };
+    extern "c" fn localtime_r(t: *const c_long, result: *Tm) ?*Tm;
+};

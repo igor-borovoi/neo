@@ -222,7 +222,7 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
                 cloud.pause = false;
             },
             'p' => cloud.togglePause(),
-            '\r', '\n' => editor.open(cloud.message.text.items),
+            '\r', '\n' => editor.open(cloud.message.template.items),
             'c' => {
                 cloud.setColor(controls.cycleColorForward(cloud.color)) catch return true;
                 cloud.force_draw_everything = true;
@@ -270,6 +270,8 @@ fn printHelp(appName: []const u8) noreturn {
     std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.)\n", .{});
     std.debug.print("      --colormode=MODE    set color mode (0=mono, 16=16 colors, 256=256 colors, 32=truecolor)\n", .{});
     std.debug.print("  -m, --message=STR      reveal a message in the rain (Enter edits it while running)\n", .{});
+    std.debug.print("                         {{time}} and {{date}} are filled in and tick, {{time:HH:mm}} sets a format\n", .{});
+    std.debug.print("                         {{until:18:00}} counts down to a time of day\n", .{});
     std.debug.print("  -a, --async            asynchronous scroll speed\n", .{});
     std.debug.print("      --charset=STR      character set: katakana, mix, ascii, cyrillic, braille, greek, etc.\n", .{});
     std.debug.print("                         mix = Japanese 60%%, Cyrillic 20%%, Braille 12%%, ASCII 8%%\n", .{});

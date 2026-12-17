@@ -76,6 +76,7 @@ async function main() {
   }
 
   wasm.neoInit(seed[0], seed[1], colorId, charsetId, speed);
+  syncLocalTime();
   if (params.has("message")) {
     message = params.get("message");
     wasm.neoSetMessage(writeMessage(message));
@@ -132,8 +133,14 @@ function resize() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
+function syncLocalTime() {
+  const now = new Date();
+  wasm.neoSetLocalTime(Math.floor(now.getTime() / 1000) - now.getTimezoneOffset() * 60);
+}
+
 function loop(now) {
   requestAnimationFrame(loop);
+  syncLocalTime();
   const words = wasm.neoFrame(now);
   if (wasm.neoClearRequested()) {
     ctx.fillStyle = "#000";

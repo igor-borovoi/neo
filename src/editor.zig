@@ -18,8 +18,13 @@ pub const Editor = struct {
     cursor: usize = 0,
 
     pub fn open(self: *Editor, initial: []const u8) void {
-        self.len = @min(initial.len, self.buf.len);
-        @memcpy(self.buf[0..self.len], initial[0..self.len]);
+        self.len = 0;
+        for (initial) |byte| {
+            if (byte & 0xC0 == 0x80) continue; // UTF-8 continuation byte
+            if (self.len == self.buf.len) break;
+            self.buf[self.len] = if (byte >= ' ' and byte <= '~') byte else '?';
+            self.len += 1;
+        }
         self.cursor = self.len;
         self.active = true;
     }

@@ -3,6 +3,7 @@ const types = @import("types.zig");
 const cloud_mod = @import("cloud.zig");
 const Cloud = cloud_mod.Cloud;
 const time = @import("time.zig");
+const template = @import("template.zig");
 const Editor = @import("editor.zig").Editor;
 const MessageLayer = @import("message.zig").MessageLayer;
 
@@ -109,15 +110,43 @@ pub fn main(init: std.process.Init) !void {
     defer layer.deinit(allocator);
     const messages = [_][]const u8{ "", "   ", "HI", "Wake up, Neo...", "supercalifragilisticexpialidocious", "caf\u{e9} \u{65e5}\u{672c}", "{|}~" ** 60 };
     for (messages) |text| {
-        try layer.setText(allocator, text);
+        try layer.setTemplate(allocator, text);
         for (1..40) |l| {
-            for (1..140) |c| try layer.layout(allocator, l, c);
+            for (1..140) |c| try layer.layout(allocator, l, c, 0);
         }
     }
-    try layer.setText(allocator, "HI");
-    try layer.layout(allocator, 24, 80);
+    try layer.setTemplate(allocator, "HI");
+    try layer.layout(allocator, 24, 80, 0);
     if (std.mem.indexOfScalar(bool, layer.mask.items, true) == null) @panic("message mask is empty");
     std.debug.print("message layout test passed!\n", .{});
+
+    // Templates, at 2024-02-29 12:45:09
+    const cases = [_]struct { []const u8, []const u8, bool }{
+        .{ "{time}", "12:45:09", true },
+        .{ "{date}", "2024-02-29", true },
+        .{ "at {TIME:HH:mm} on {date:DD.MM.YYYY}!", "at 12:45 on 29.02.2024!", true },
+        .{ "{time:}", "12:45:09", true },
+        .{ "{tiem} {time", "{tiem} {time", false },
+        .{ "{x{time:ss}}", "{x09}", true },
+        .{ "plain", "plain", false },
+        .{ "{until:18:00}", "05:14:51", true },
+        .{ "{until:12:45:10}", "00:00:01", true },
+        .{ "{until:12:45:09}", "00:00:00", true },
+        .{ "{until:12:45}", "00:00:00", true }, // rests for a minute
+        .{ "{until:12:44:09}", "23:59:00", true }, // then aims for tomorrow
+        .{ "{until:00:00}", "11:14:51", true },
+        .{ "{until} {until:25:00} {until:18} {until:1:2:3:4}", "{until} {until:25:00} {until:18} {until:1:2:3:4}", false },
+    };
+    for (cases) |case| {
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(allocator);
+        const found = try template.expand(allocator, &out, case[0], 1709210709);
+        if (!std.mem.eql(u8, out.items, case[1]) or found != case[2]) {
+            std.debug.print("{s} gave {s}\n", .{ case[0], out.items });
+            @panic("template expansion is wrong");
+        }
+    }
+    std.debug.print("template test passed!\n", .{});
 
     // Editor: insert in the middle, delete, submit
     var editor = Editor{};
