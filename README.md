@@ -58,7 +58,19 @@ bash <(curl -fsSL https://raw.githubusercontent.com/igor-borovoi/neo/main/run.sh
 
 Supports macOS (ARM) and Linux (x86\_64 & aarch64).
 
-On Windows, download `neo-zig-windows-x86_64.exe` (or `-aarch64`) from the [latest release](https://github.com/igor-borovoi/neo/releases/latest) and run it from Windows Terminal.
+On Windows 10+ (x86\_64 & aarch64), install from PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/igor-borovoi/neo/main/install.ps1 | iex
+```
+
+Or run without installing:
+
+```powershell
+irm https://raw.githubusercontent.com/igor-borovoi/neo/main/run.ps1 | iex
+```
+
+From cmd, wrap either one: `powershell -c "irm https://raw.githubusercontent.com/igor-borovoi/neo/main/run.ps1 | iex"`. You can also download the `.exe` from the [latest release](https://github.com/igor-borovoi/neo/releases/latest). Windows Terminal is recommended.
 
 ## Prerequisites
 

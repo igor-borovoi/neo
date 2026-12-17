@@ -11,6 +11,15 @@ ARCH="$(uname -m)"
 case "$OS" in
   Linux)  OS_NAME="linux" ;;
   Darwin) OS_NAME="macos" ;;
+  MINGW*|MSYS*|CYGWIN*)
+    echo "On Windows, run this in PowerShell instead:" >&2
+    if [ "${NEO_NO_INSTALL:-}" = "1" ]; then
+      echo "  irm https://raw.githubusercontent.com/${REPO}/main/run.ps1 | iex" >&2
+    else
+      echo "  irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex" >&2
+    fi
+    exit 1
+    ;;
   *)
     echo "Unsupported OS: $OS" >&2
     exit 1

@@ -81,7 +81,7 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" \
             --title "neo-zig ${{ github.ref_name }}" \
-            --notes "## Install
+            --notes "## Install (macOS, Linux)
 
           \`\`\`bash
           curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | bash
@@ -90,7 +90,20 @@ jobs:
           Or run without installing:
           \`\`\`bash
           curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | NEO_NO_INSTALL=1 bash
-          \`\`\`" \
+          \`\`\`
+
+          ## Install (Windows, in PowerShell)
+
+          \`\`\`powershell
+          irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex
+          \`\`\`
+
+          Or run without installing:
+          \`\`\`powershell
+          irm https://raw.githubusercontent.com/${{ github.repository }}/main/run.ps1 | iex
+          \`\`\`
+
+          From cmd, wrap either one: \`powershell -c \"irm ... | iex\"\`" \
             dist/neo-zig-linux-x86_64 \
             dist/neo-zig-linux-aarch64 \
             dist/neo-zig-windows-x86_64.exe \
