@@ -16,6 +16,8 @@ const START_DELAY_MS = 4_000; // let the rain fill the screen first
 const FADE_MS = 2_000;
 const HOLD_MS = 20_000;
 const GAP_MS = 15_000;
+/// How long a visible message takes to turn into its replacement
+const CHANGE_MS = 2_000;
 /// Longest step the clock takes in one frame, so a pause doesn't skip ahead
 const MAX_STEP_MS = 250;
 
@@ -30,6 +32,15 @@ pub const MessageLayer = struct {
     dynamic: bool = false,
     local_seconds: i64 = 0,
     mask: std.ArrayList(bool) = .empty,
+    /// The letters being replaced, while `change` is `.swapping`
+    old_mask: std.ArrayList(bool) = .empty,
+    /// A message replaced while visible is not cut off: `.swapping` moves each
+    /// cell from the old letters to the new ones at its own moment, `.removing`
+    /// fades the old letters out when the new text is empty.
+    change: enum { none, swapping, removing } = .none,
+    change_ns: u64 = 0,
+    /// Intensity when `.removing` began
+    change_from: f32 = 0.0,
     /// Per cell: char pool index + 1 of the last character a stream left there,
     /// 0 if none has passed. Covers the whole screen, not just letters, so that a
     /// ticking clock can light its new digits at once.
@@ -47,6 +58,7 @@ pub const MessageLayer = struct {
         self.template.deinit(allocator);
         self.text.deinit(allocator);
         self.mask.deinit(allocator);
+        self.old_mask.deinit(allocator);
         self.trail.deinit(allocator);
         self.lit.deinit(allocator);
     }
@@ -62,6 +74,7 @@ pub const MessageLayer = struct {
     pub fn layout(self: *MessageLayer, allocator: std.mem.Allocator, lines: usize, cols: usize, local_seconds: i64) !void {
         self.elapsed_ns = 0;
         self.intensity = 0.0;
+        self.change = .none;
         self.lines = lines;
         self.cols = cols;
         self.local_seconds = local_seconds;
@@ -72,6 +85,43 @@ pub const MessageLayer = struct {
         try self.lit.resize(allocator, lines * cols);
         self.clearTrail();
         self.paintText();
+    }
+
+    /// Switch to the current template while it is raining, on the same screen
+    /// size. A hidden message starts to appear right away. A visible one is
+    /// replaced gradually, at the brightness it has now, and the characters the
+    /// rain has left on screen stay available to the new letters.
+    pub fn replace(self: *MessageLayer, allocator: std.mem.Allocator, local_seconds: i64) !void {
+        const visible = self.intensity > 0.0 and self.mask.items.len > 0;
+        // A change still under way becomes the starting point of this one
+        if (self.change == .swapping) {
+            for (self.mask.items, 0..) |*cell, i| cell.* = self.maskAt(i);
+        }
+        self.change = .none;
+        self.change_ns = 0;
+        self.local_seconds = local_seconds;
+        try self.render(allocator);
+
+        if (!visible) {
+            self.intensity = 0.0;
+            self.clearTrail();
+            self.paintText();
+            self.startNow();
+            return;
+        }
+        if (self.text.items.len == 0) {
+            // Keep the old letters and let `advance` fade them out
+            self.change = .removing;
+            self.change_from = self.intensity;
+            return;
+        }
+        try self.old_mask.resize(allocator, self.mask.items.len);
+        @memcpy(self.old_mask.items, self.mask.items);
+        self.paintText();
+        self.change = .swapping;
+        // Continue fading in from the current brightness, then hold
+        const faded_in_ms: u64 = @intFromFloat(self.intensity * FADE_MS);
+        self.elapsed_ns = (START_DELAY_MS + faded_in_ms) * std.time.ns_per_ms;
     }
 
     /// Update placeholders. Only a changed text repaints the mask.
@@ -137,9 +187,38 @@ pub const MessageLayer = struct {
     }
 
     pub fn advance(self: *MessageLayer, step_ns: u64) void {
+        const step = @min(step_ns, MAX_STEP_MS * std.time.ns_per_ms);
+        if (self.change != .none) {
+            self.change_ns += step;
+            if (self.change_ns >= CHANGE_MS * std.time.ns_per_ms) {
+                if (self.change == .removing) {
+                    self.intensity = 0.0;
+                    @memset(self.mask.items, false);
+                }
+                self.change = .none;
+            } else if (self.change == .removing) {
+                self.intensity = self.change_from * (1.0 - self.changeProgress());
+            }
+        }
         if (self.text.items.len == 0) return;
-        self.elapsed_ns += @min(step_ns, MAX_STEP_MS * std.time.ns_per_ms);
+        self.elapsed_ns += step;
         self.intensity = intensityAt(self.elapsed_ns / std.time.ns_per_ms, self.dynamic);
+    }
+
+    /// 0 when a change starts, 1 when it is complete
+    fn changeProgress(self: *const MessageLayer) f32 {
+        const total: f32 = CHANGE_MS * std.time.ns_per_ms;
+        return @min(@as(f32, @floatFromInt(self.change_ns)) / total, 1.0);
+    }
+
+    /// Whether a cell belongs to a letter. While swapping, each cell changes
+    /// over from the old letters at its own moment.
+    fn maskAt(self: *const MessageLayer, idx: usize) bool {
+        if (self.change == .swapping and idx < self.old_mask.items.len) {
+            const moment: f32 = @floatFromInt(cellNoise(idx) % 1000);
+            if (moment >= self.changeProgress() * 1000.0) return self.old_mask.items[idx];
+        }
+        return self.mask.items[idx];
     }
 
     /// `noise` is a stable per-cell value: cells join and leave the message at
@@ -149,7 +228,7 @@ pub const MessageLayer = struct {
         if (@as(f32, @floatFromInt(noise % 1000)) >= self.intensity * 1000.0) return .normal;
         const idx = line * self.cols + col;
         if (idx >= self.mask.items.len) return .normal;
-        return if (self.mask.items[idx]) .letter else .backdrop;
+        return if (self.maskAt(idx)) .letter else .backdrop;
     }
 
     fn fits(self: *const MessageLayer, lines: usize, cols: usize, sx: usize, sy: usize) bool {
@@ -188,6 +267,17 @@ pub const MessageLayer = struct {
 
 fn charsPerRow(cols: usize, sx: usize) usize {
     return (cols + sx) / (ADVANCE_X * sx);
+}
+
+/// Stable per-cell value that is unrelated to the caller's `noise`, so the
+/// order cells change over in does not follow the order they dissolve in.
+fn cellNoise(idx: usize) u32 {
+    var h: u32 = @truncate(idx);
+    h = (h ^ 0x9E3779B9) *% 0x85EBCA6B;
+    h ^= h >> 13;
+    h *%= 0xC2B2AE35;
+    h ^= h >> 16;
+    return h;
 }
 
 fn intensityAt(elapsed_ms: u64, stay: bool) f32 {

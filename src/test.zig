@@ -135,6 +135,60 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.indexOfScalar(bool, layer.mask.items, true) == null) @panic("message mask is empty");
     std.debug.print("message layout test passed!\n", .{});
 
+    // Replacing a visible message keeps its brightness and moves the cells
+    // from the old letters to the new ones over time, never all at once
+    {
+        const quarter_second = 250 * std.time.ns_per_ms;
+        const size = 24 * 80;
+        // Every cell takes part once the noise is below the intensity
+        const always = 0;
+        for (0..40) |_| layer.advance(quarter_second); // through the delay and the fade in
+        if (layer.intensity != 1.0) @panic("message did not become visible");
+        const old = try allocator.dupe(bool, layer.mask.items);
+        defer allocator.free(old);
+
+        try layer.setTemplate(allocator, "BYE");
+        try layer.replace(allocator, 0);
+        const new = try allocator.dupe(bool, layer.mask.items);
+        defer allocator.free(new);
+        if (std.mem.eql(bool, old, new)) @panic("replacement has the same letters");
+
+        var changed_before: usize = 0;
+        for (0..12) |step| {
+            var changed: usize = 0;
+            for (0..size) |i| {
+                const is_letter = layer.cellState(i / 80, i % 80, always) == .letter;
+                if (is_letter != old[i] and is_letter != new[i]) @panic("cell shows neither message");
+                if (old[i] != new[i] and is_letter == new[i]) changed += 1;
+            }
+            if (step == 0 and changed != 0) @panic("old message was cut off at once");
+            if (changed < changed_before) @panic("cells went back to the old message");
+            if (layer.intensity != 1.0) @panic("brightness jumped during the change");
+            changed_before = changed;
+            layer.advance(quarter_second);
+        }
+        for (0..size) |i| {
+            if ((layer.cellState(i / 80, i % 80, always) == .letter) != new[i]) @panic("change did not complete");
+        }
+
+        // Removing a visible message fades it out
+        try layer.setTemplate(allocator, "");
+        try layer.replace(allocator, 0);
+        if (layer.intensity != 1.0) @panic("removed message vanished at once");
+        layer.advance(quarter_second);
+        if (layer.intensity >= 1.0 or layer.intensity <= 0.0) @panic("removed message is not fading");
+        for (0..12) |_| layer.advance(quarter_second);
+        if (layer.intensity != 0.0) @panic("removed message did not fade out");
+
+        // A hidden message is replaced right away and fades in
+        try layer.setTemplate(allocator, "HI");
+        try layer.replace(allocator, 0);
+        if (layer.intensity != 0.0) @panic("new message did not start hidden");
+        layer.advance(quarter_second);
+        if (layer.intensity <= 0.0) @panic("new message did not start to appear");
+    }
+    std.debug.print("message change test passed!\n", .{});
+
     // Templates, at 2024-02-29 12:45:09
     const cases = [_]struct { []const u8, []const u8, bool }{
         .{ "{time}", "12:45:09", true },

@@ -665,12 +665,12 @@ pub const Cloud = struct {
         try self.message.setTemplate(self.allocator, message);
     }
 
-    /// Replace the message while it is raining and reveal it right away.
-    /// Empty text removes it.
+    /// Replace the message while it is raining and reveal it right away. A
+    /// message that is showing turns into the new one gradually. Empty text
+    /// removes it.
     pub fn showMessage(self: *Cloud, message: []const u8) !void {
         try self.setMessage(message);
-        try self.message.layout(self.allocator, self.lines, self.cols, time.localSeconds(self.io));
-        self.message.startNow();
+        try self.message.replace(self.allocator, time.localSeconds(self.io));
         self.force_draw_everything = true;
     }
 
