@@ -1,6 +1,6 @@
 # neo-zig
 
-![neo is AWESOME](assets/neo_is_awesome.gif)
+![WAKE UP NEO revealed in the rain](assets/message_wake_up_neo.png)
 
 **WARNING: neo may cause discomfort and seizures in people with photosensitive epilepsy. User discretion is advised.**
 
@@ -28,7 +28,19 @@
 - Handles terminal resizing
 - Async mode for varying column speeds
 - Hidden messages: big letters revealed by the rain as it falls
+- Live clock, date and countdown: `{time}`, `{date}`, `{until:18:00}`
 - Benchmark mode for performance testing
+
+## Hidden Messages
+
+The rain reveals your text as it falls through it. Start with `--message="WAKE UP NEO"`, or press `Enter` while it is running.
+
+| | |
+|---|---|
+| ![Ticking clock in gold](assets/message_clock.png)<br>Ticking clock: `--message="{time}" -c gold` | ![Countdown in cyan](assets/message_countdown.png)<br>Countdown: `--message="LUNCH IN {until:12:30}" -c cyan` |
+| ![Message editor box](assets/message_editor.png)<br>Press `Enter` to edit the message live | ![HELLO NEO in vaporwave colors](assets/message_vaporwave.png)<br>Any color theme: `--message="HELLO NEO" -c vaporwave` |
+
+Screenshots are from the browser version; the terminal shows the same effect.
 
 ## Quick Start
 
@@ -124,7 +136,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 - `color` - green, green2, green3, gold, red, blue, cyan, yellow, orange, purple, pink, pink2, rainbow, vaporwave, gray
 - `charset` - mix, katakana, ascii, extended, english, digits, punc, cyrillic, greek, arabic, hebrew, devanagari, braille, runic, binary, hex
 - `speed` - fall speed (1-100, default 20)
-- `message` - text revealed in the rain, e.g. `message=WAKE+UP+NEO`
+- `message` - text revealed in the rain, e.g. `message=WAKE+UP+NEO` or `message={time}`
 - `seed` - random seed for reproducible rain
 
 ## Running
@@ -180,6 +192,13 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 
 # Reveal a message in the rain (press Enter while running to edit it)
 ./zig-out/bin/neo-zig --message="WAKE UP NEO"
+
+# Ticking clock and date in the rain (local time)
+./zig-out/bin/neo-zig --message="{time}"
+./zig-out/bin/neo-zig --message="{time:HH:mm} {date:DD.MM.YYYY}"   # codes: YYYY MM DD HH mm ss
+
+# Countdown to the next 18:00 (rests at 00:00:00 for a minute, then aims for the next day)
+./zig-out/bin/neo-zig --message="{until:18:00}"
 
 # Benchmark mode (run for N seconds and show performance stats)
 ./zig-out/bin/neo-zig --benchmark=5
@@ -241,14 +260,6 @@ cp completions/neo-zig.zsh /usr/local/share/zsh/site-functions/_neo-zig
 ```bash
 cp completions/neo-zig.fish ~/.config/fish/completions/
 ```
-
-## Screenshots
-
-![In Soviet Russia](assets/in_soviet_russia.png)
-
-![Green Hexadecimal](assets/green_hex.png)
-
-![Golden Greek](assets/golden_greek.png)
 
 ## Troubleshooting
 
