@@ -92,6 +92,16 @@ pub fn main(init: std.process.Init) !void {
     if (cloud.speed != cloud_mod.MAX_SPEED) @panic("speedUp did not reach the maximum");
     std.debug.print("setSpeed test passed!\n", .{});
 
+    // Both binary digits must be reachable (index parity once hid half of every charset)
+    cloud.setCharset(.BINARY);
+    var seen = [_]bool{ false, false };
+    for (0..64) |line| {
+        const cp = cloud.getChar(@intCast(line), 5).codepoint;
+        if (cp == '0' or cp == '1') seen[cp - '0'] = true;
+    }
+    if (!seen[0] or !seen[1]) @panic("getChar does not reach the whole charset");
+    std.debug.print("getChar coverage test passed!\n", .{});
+
     std.debug.print("spawnDroplets test passed!\n", .{});
     std.debug.print("Cloud reset test passed!\n", .{});
     std.debug.print("Zig neo core logic working correctly!\n", .{});

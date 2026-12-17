@@ -1489,9 +1489,9 @@ pub const Cloud = struct {
                         attr.color_pair = @max(calculated_pair, self.num_color_pairs - 3);
                         attr.is_bold = true;
                     } else if (dist_from_head <= 6) {
-                        attr.is_bold = (line % 3 == 0);
+                        attr.is_bold = (cellHash(line, col, val) % 3 == 0);
                     } else {
-                        attr.is_bold = (line % 7 == 0);
+                        attr.is_bold = (cellHash(line, col, val) % 7 == 0);
                     }
                 } else {
                     // Random shading mode (original behavior)
@@ -1517,13 +1517,18 @@ pub const Cloud = struct {
         return (line == self.active_glitch_line and col == self.active_glitch_col);
     }
 
+    /// Stable pseudo-random value for a cell: the same inputs always agree, so
+    /// cells don't flicker between frames, but neighbors show no pattern.
+    /// (MurmurHash3 finalizer.)
+    fn cellHash(a: u16, b: u16, salt: u32) u32 {
+        var h = ((@as(u32, a) << 16) | b) ^ (salt *% 0x9E3779B1);
+        h = (h ^ (h >> 16)) *% 0x85EBCA6B;
+        h = (h ^ (h >> 13)) *% 0xC2B2AE35;
+        return h ^ (h >> 16);
+    }
+
     pub fn getChar(self: *const Cloud, line: u16, char_pool_idx: u16) *const types.CharEntry {
-        const pool_idx = @as(usize, char_pool_idx) % self.char_pool.items.len;
-        const line_val = @as(usize, line);
-        // Prime stride and XOR mixing to avoid sequential/alphabetical patterns
-        const stride: usize = 37;
-        const mix = (pool_idx *% 7) ^ (line_val *% 13);
-        const char_idx = (pool_idx +% line_val *% stride +% mix) % self.char_pool.items.len;
+        const char_idx = cellHash(line, char_pool_idx, 0) % self.char_pool.items.len;
         return &self.char_pool.items[char_idx];
     }
 
