@@ -6,9 +6,23 @@ const allocator = std.heap.wasm_allocator;
 
 const default_fg: u32 = 0xCCCCCC;
 
+const Glyph = struct {
+    cp: u21 = ' ',
+    style: u32 = 0,
+};
+
+/// Overlapping streams write a cell several times a frame, and most cells end the
+/// frame as they began, so only the final difference is sent to the canvas.
+const Cell = struct {
+    glyph: Glyph = .{},
+    shown: Glyph = .{}, // what the canvas has
+    touched: bool = false, // listed in `touched`
+};
+
 var grid_lines: u16 = 24;
 var grid_cols: u16 = 80;
-var cells: []u21 = &.{};
+var cells: []Cell = &.{};
+var touched: std.ArrayList(u32) = .empty; // indexes of cells written this frame
 var ops: std.ArrayList(u32) = .empty;
 var clear_requested: bool = false;
 
@@ -22,17 +36,29 @@ pub fn setSize(new_lines: u16, new_cols: u16) void {
     const size = @as(usize, new_lines) * @as(usize, new_cols);
     if (cells.len != size) {
         allocator.free(cells);
-        cells = allocator.alloc(u21, size) catch @panic("OOM");
+        cells = allocator.alloc(Cell, size) catch @panic("OOM");
     }
     grid_lines = new_lines;
     grid_cols = new_cols;
-    @memset(cells, ' ');
-    clear_requested = true;
+    clearScreen();
 }
 
 pub fn beginFrame() void {
     ops.clearRetainingCapacity();
     clear_requested = false;
+}
+
+/// Build the draw ops for the cells that changed since the last frame.
+pub fn endFrame() void {
+    for (touched.items) |idx| {
+        const cell = &cells[idx];
+        cell.touched = false;
+        if (std.meta.eql(cell.glyph, cell.shown)) continue;
+        const pos = ((idx / grid_cols) << 16) | (idx % grid_cols);
+        ops.appendSlice(allocator, &.{ pos, cell.glyph.cp, cell.glyph.style }) catch continue;
+        cell.shown = cell.glyph;
+    }
+    touched.clearRetainingCapacity();
 }
 
 pub fn opsPtr() [*]const u32 {
@@ -56,7 +82,8 @@ pub fn cols() u16 {
 }
 
 pub fn clearScreen() void {
-    @memset(cells, ' ');
+    @memset(cells, .{});
+    touched.clearRetainingCapacity();
     ops.clearRetainingCapacity();
     clear_requested = true;
 }
@@ -77,10 +104,14 @@ pub fn attrReset() void {
 
 fn putCp(y: u16, x: u16, cp: u21) void {
     if (y >= grid_lines or x >= grid_cols) return;
-    cells[@as(usize, y) * grid_cols + x] = cp;
-    const pos = (@as(u32, y) << 16) | x;
-    const style = (cur_rgb << 8) | @intFromBool(cur_bold);
-    ops.appendSlice(allocator, &.{ pos, cp, style }) catch {};
+    // Blank cells look the same in every style
+    const style = if (cp == ' ') 0 else (cur_rgb << 8) | @intFromBool(cur_bold);
+    const idx = @as(u32, y) * grid_cols + x;
+    const cell = &cells[idx];
+    cell.glyph = .{ .cp = cp, .style = style };
+    if (cell.touched) return;
+    touched.append(allocator, idx) catch return;
+    cell.touched = true;
 }
 
 pub fn putEntry(y: u16, x: u16, entry: *const types.CharEntry) void {
@@ -93,7 +124,7 @@ pub fn putAscii(y: u16, x: u16, ch: u8) void {
 
 pub fn isCellEmpty(y: u16, x: u16) bool {
     if (y >= grid_lines or x >= grid_cols) return true;
-    const cp = cells[@as(usize, y) * grid_cols + x];
+    const cp = cells[@as(usize, y) * grid_cols + x].glyph.cp;
     return cp == 0 or cp == ' ';
 }
 

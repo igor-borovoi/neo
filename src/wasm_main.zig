@@ -68,6 +68,7 @@ export fn neoFrame(now_ms: f64) u32 {
     setClock(now_ms);
     term.beginFrame();
     if (cloud.raining) cloud.rain();
+    term.endFrame();
     return @intCast(term.opsLen());
 }
 

@@ -40,7 +40,9 @@ let notifyTimer = 0;
 // Glyphs are drawn once into cell-sized atlas tiles and copied from there. Tiles
 // clip glyphs wider than a cell (common with fallback fonts), which would
 // otherwise leave slivers in neighboring cells that are never erased.
-const ATLAS_COLS = 64;
+// The atlas must hold every character of a charset in every style (about 30 per
+// color), or it is refilled over and over: braille, the largest, needs 7680.
+const ATLAS_COLS = 128;
 const ATLAS_ROWS = 64;
 const atlas = document.createElement("canvas");
 const atlasCtx = atlas.getContext("2d");
