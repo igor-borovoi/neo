@@ -105,7 +105,7 @@ task web:dev    # Browser: serves the wasm build, rebuilds on src/ or web/
 
 While `task web:dev` is running it accepts hotkeys: `o` or `Space` opens the page in the browser, `r` forces a rebuild, `h` shows the hotkey list, and `q`, `Esc`, or `Ctrl+C` stops the server.
 
-For `task dev`, quitting the app (`q` or `Esc`) also stops the watcher, and `Ctrl+C` works at any time.
+For `task dev`, quitting the app (`q`) also stops the watcher, and `Ctrl+C` works at any time.
 
 The web server port defaults to 8000; override with `task web:dev PORT=9000` (works for `web` and `serve` too).
 
@@ -217,7 +217,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ### Controls
 
 - `q` - Quit
-- `ESC` - Quit (in the browser: pause/resume, same as `p`)
+- `ESC` - Pause/resume, same as `p`
 - `p` - Pause/Resume
 - `Space` - Restart with the original settings (speed, colors, charset and message)
 - `Enter` - Add or edit the message (`Enter` shows it, `Esc` cancels, empty text removes it)

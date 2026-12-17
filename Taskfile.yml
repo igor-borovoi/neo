@@ -20,7 +20,7 @@ tasks:
       - src/**/*.zig
       - build.zig
     cmds:
-      # Quitting the app (q/Esc, exit 0) stops the watcher: $$ is the task process
+      # Quitting the app (q, exit 0) stops the watcher: $$ is the task process
       # itself, and watch-triggered restarts cancel the command before the kill runs.
       # Build failures skip the kill, so the watcher survives compile errors.
       # /bin/kill because Task's shell interpreter has no kill builtin.

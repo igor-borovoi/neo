@@ -12,6 +12,10 @@ const charsetName = controls.charsetName;
 const cycleCharsetForward = controls.cycleCharsetForward;
 const cycleCharsetBackward = controls.cycleCharsetBackward;
 
+const PAUSE_NOTICE = " Paused - press Esc to resume ";
+/// Long enough to stay up for as long as anyone leaves it paused
+const PAUSE_NOTICE_SECONDS = 365 * 24 * 60 * 60;
+
 const NotificationState = struct {
     message: [64]u8 = undefined,
     message_len: usize = 0,
@@ -217,7 +221,8 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
         },
         .char => |ch| switch (ch) {
             ' ' => restartCloud(cloud),
-            'p' => cloud.togglePause(),
+            // Esc pauses, as it does in the browser; `q` quits
+            'p', 27 => cloud.togglePause(),
             '\r', '\n' => editor.open(cloud.message.template.items),
             'c' => {
                 cloud.setColor(controls.cycleColorForward(cloud.color)) catch return true;
@@ -227,7 +232,7 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
                 notification.setMessage(msg, 5, now);
             },
             // 3 is Ctrl+C delivered as a raw key on Windows
-            'q', 27, 3 => cloud.raining = false,
+            'q', 3 => cloud.raining = false,
             else => {},
         },
     }
@@ -553,12 +558,25 @@ pub fn main(init: std.process.Init) !void {
     var notification = NotificationState{};
     var editor = Editor{ .ascii_borders = use_ascii };
     var notification_was_active = false;
+    var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
 
     while (cloud.raining) {
         const cur_time = time.Instant.now(init.io);
 
         _ = handleInput(&cloud, &editor, &notification, cur_time);
+
+        // Say how to get out of a pause, since the screen just stands still
+        if (cloud.pause) {
+            if (!notification.isActive(cur_time)) {
+                notification.setMessage(PAUSE_NOTICE, PAUSE_NOTICE_SECONDS, cur_time);
+                pause_notice_shown = true;
+            }
+        } else if (pause_notice_shown) {
+            notification.message_len = 0;
+            pause_notice_shown = false;
+            cloud.force_draw_everything = true; // bring back the row under the notice
+        }
 
         // Check for terminal resize every frame
         checkTerminalResize(&cloud);
