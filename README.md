@@ -176,6 +176,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ./zig-out/bin/neo-zig --color=gray
 ./zig-out/bin/neo-zig --color=rainbow
 ./zig-out/bin/neo-zig --color=vaporwave
+./zig-out/bin/neo-zig --color=theme     # Your terminal theme's own colors (not in the browser)
 
 # Character sets
 ./zig-out/bin/neo-zig --charset=mix        # Default: Japanese 60%, Cyrillic 20%, Braille 12%, ASCII 8%

@@ -146,6 +146,12 @@ pub fn initPair(pair: i16, fg: i16, bg: i16) void {
     _ = c.init_pair(pair, fg, bg);
 }
 
+/// Pair using one of the terminal theme's 16 ANSI colors, or its text color for
+/// -1, on the theme's background.
+pub fn initThemePair(pair: i16, ansi: i16) void {
+    _ = c.init_pair(pair, ansi, -1);
+}
+
 pub fn initColor(idx: i16, r: i16, g: i16, b: i16) void {
     _ = c.init_color(idx, r, g, b);
 }

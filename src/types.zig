@@ -46,6 +46,7 @@ pub const Color = enum(u32) {
     PINK2,
     VAPORWAVE,
     GRAY,
+    THEME, // the terminal's own colors
 };
 
 pub const ColorMode = enum(u32) {

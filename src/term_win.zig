@@ -84,6 +84,7 @@ var buf: std.ArrayList(u8) = .empty;
 
 var color_overrides: [256]?u32 = @splat(null);
 var pair_rgb: [256]u32 = @splat(default_fg);
+var pair_theme_sgr: [256]?u8 = @splat(null); // set for pairs using the theme's colors
 
 fn out(s: []const u8) void {
     buf.appendSlice(gpa, s) catch {};
@@ -230,6 +231,12 @@ pub fn printOverlay(y: u16, x: u16, text: []const u8) void {
 }
 
 pub fn attrSet(bold: bool, pair: i16) void {
+    if (pair >= 0) {
+        if (pair_theme_sgr[@intCast(pair)]) |sgr| {
+            outFmt(csi ++ "0{s};{d}m", .{ if (bold) ";1" else "", sgr });
+            return;
+        }
+    }
     const rgb = if (pair >= 0) pair_rgb[@intCast(pair)] else default_fg;
     outFmt(csi ++ "0{s};38;2;{d};{d};{d}m", .{
         if (bold) ";1" else "",
@@ -272,10 +279,22 @@ pub fn useDefaultColors() void {}
 pub fn initPair(pair: i16, fg: i16, bg: i16) void {
     _ = bg;
     if (pair < 0) return;
+    pair_theme_sgr[@intCast(pair)] = null;
     pair_rgb[@intCast(pair)] = if (fg >= 0 and fg < 256)
         color_overrides[@intCast(fg)] orelse palette.xterm[@intCast(fg)]
     else
         default_fg;
+}
+
+/// Pair using one of the terminal theme's 16 ANSI colors, or its text color for
+/// -1, on the theme's background.
+pub fn initThemePair(pair: i16, ansi: i16) void {
+    if (pair < 0) return;
+    pair_theme_sgr[@intCast(pair)] = switch (ansi) {
+        0...7 => @intCast(30 + ansi),
+        8...15 => @intCast(90 + ansi - 8),
+        else => 39,
+    };
 }
 
 pub fn initColor(idx: i16, r: i16, g: i16, b: i16) void {

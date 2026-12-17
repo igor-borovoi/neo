@@ -1258,7 +1258,44 @@ pub const Cloud = struct {
                     term.initPair(3, 15, @intCast(bg_color)); // White (head)
                 }
             },
-            .PINK, .PINK2 => {
+            .PINK2 => {
+                // Neon hot pink, darker and more saturated than PINK
+                if (self.color_mode == .TRUECOLOR) {
+                    self.num_color_pairs = 12;
+                    term.initColor(230, 180, 0, 90); // Very dark magenta
+                    term.initColor(231, 290, 0, 140); // Dark magenta
+                    term.initColor(232, 400, 0, 190); // Dark hot pink
+                    term.initColor(233, 520, 0, 245); // Medium hot pink
+                    term.initColor(234, 640, 0, 300); // Medium hot pink
+                    term.initColor(235, 760, 10, 360); // Hot pink
+                    term.initColor(236, 880, 30, 420); // Hot pink
+                    term.initColor(237, 1000, 60, 490); // Neon pink
+                    term.initColor(238, 1000, 180, 570); // Neon pink
+                    term.initColor(239, 1000, 330, 660); // Bright neon pink
+                    term.initColor(240, 1000, 520, 770); // Light neon pink
+                    term.initColor(241, 1000, 860, 940); // Pale pink (head glow)
+                    var i: c_short = 1;
+                    while (i <= 12) : (i += 1) {
+                        term.initPair(i, 229 + i, @intCast(bg_color));
+                    }
+                } else if (self.color_mode == .COLOR256) {
+                    self.num_color_pairs = 8;
+                    term.initPair(1, 52, @intCast(bg_color)); // Very dark red
+                    term.initPair(2, 89, @intCast(bg_color)); // Dark magenta
+                    term.initPair(3, 125, @intCast(bg_color)); // Dark hot pink
+                    term.initPair(4, 161, @intCast(bg_color)); // Hot pink
+                    term.initPair(5, 197, @intCast(bg_color)); // Neon pink
+                    term.initPair(6, 198, @intCast(bg_color)); // Neon pink
+                    term.initPair(7, 204, @intCast(bg_color)); // Bright neon pink
+                    term.initPair(8, 224, @intCast(bg_color)); // Pale pink (head)
+                } else {
+                    self.num_color_pairs = 3;
+                    term.initPair(1, 5, @intCast(bg_color)); // Magenta
+                    term.initPair(2, 5, @intCast(bg_color)); // Magenta
+                    term.initPair(3, 13, @intCast(bg_color)); // Bright magenta (head)
+                }
+            },
+            .PINK => {
                 if (self.color_mode == .TRUECOLOR) {
                     self.num_color_pairs = 12;
                     term.initColor(230, 500, 100, 300); // Dark pink
@@ -1493,22 +1530,70 @@ pub const Cloud = struct {
                     term.initPair(6, 5, @intCast(bg_color)); // Magenta
                 }
             },
-            .GREEN2, .GREEN3 => {
-                // Alternative green - brighter/different shade
+            .GREEN2 => {
+                // Dark, muted green like the film's color grading
                 if (self.color_mode == .TRUECOLOR) {
                     self.num_color_pairs = 12;
-                    term.initColor(230, 0, 200, 100); // Dark teal-green
-                    term.initColor(231, 0, 300, 150); // Medium-dark
-                    term.initColor(232, 0, 400, 200); // Medium
-                    term.initColor(233, 50, 520, 260); // Medium
-                    term.initColor(234, 100, 640, 320); // Bright
-                    term.initColor(235, 150, 760, 380); // Bright
-                    term.initColor(236, 220, 860, 430); // Very bright
-                    term.initColor(237, 320, 930, 500); // Light
-                    term.initColor(238, 450, 970, 600); // Very light
-                    term.initColor(239, 600, 990, 720); // Near white
-                    term.initColor(240, 780, 1000, 850); // Almost white
-                    term.initColor(241, 950, 1000, 960); // White (head glow)
+                    term.initColor(230, 30, 110, 40); // Very dark green
+                    term.initColor(231, 50, 170, 60); // Dark green
+                    term.initColor(232, 70, 230, 80); // Dark green
+                    term.initColor(233, 90, 290, 100); // Medium-dark green
+                    term.initColor(234, 120, 350, 130); // Medium-dark green
+                    term.initColor(235, 150, 420, 160); // Medium green
+                    term.initColor(236, 190, 490, 200); // Medium green
+                    term.initColor(237, 240, 560, 250); // Soft green
+                    term.initColor(238, 310, 640, 320); // Soft green
+                    term.initColor(239, 420, 730, 420); // Light sage
+                    term.initColor(240, 580, 830, 570); // Pale sage
+                    term.initColor(241, 820, 950, 800); // Pale green (head glow)
+                    var i: c_short = 1;
+                    while (i <= 12) : (i += 1) {
+                        term.initPair(i, 229 + i, @intCast(bg_color));
+                    }
+                } else if (self.color_mode == .COLOR256) {
+                    self.num_color_pairs = 8;
+                    term.initPair(1, 22, @intCast(bg_color)); // Very dark green
+                    term.initPair(2, 28, @intCast(bg_color)); // Dark green
+                    term.initPair(3, 65, @intCast(bg_color)); // Muted green
+                    term.initPair(4, 71, @intCast(bg_color)); // Medium green
+                    term.initPair(5, 108, @intCast(bg_color)); // Sage
+                    term.initPair(6, 114, @intCast(bg_color)); // Soft green
+                    term.initPair(7, 151, @intCast(bg_color)); // Pale sage
+                    term.initPair(8, 194, @intCast(bg_color)); // Pale green (head)
+                } else {
+                    self.num_color_pairs = 3;
+                    term.initPair(1, 2, @intCast(bg_color)); // Green
+                    term.initPair(2, 2, @intCast(bg_color)); // Green
+                    term.initPair(3, 7, @intCast(bg_color)); // Light gray (head)
+                }
+            },
+            .THEME => {
+                // The terminal theme's own greens, text color and background.
+                // Repeated pairs set how much of the trail each color covers.
+                self.num_color_pairs = 6;
+                term.initThemePair(1, 2); // Green
+                term.initThemePair(2, 2);
+                term.initThemePair(3, 2);
+                term.initThemePair(4, 10); // Bright green
+                term.initThemePair(5, 10);
+                term.initThemePair(6, -1); // Default text color (head)
+            },
+            .GREEN3 => {
+                // Lime: leans to yellow, away from CYAN
+                if (self.color_mode == .TRUECOLOR) {
+                    self.num_color_pairs = 12;
+                    term.initColor(230, 80, 200, 0); // Very dark lime
+                    term.initColor(231, 125, 290, 0); // Dark lime
+                    term.initColor(232, 170, 390, 0); // Dark lime
+                    term.initColor(233, 220, 490, 0); // Medium lime
+                    term.initColor(234, 280, 590, 0); // Medium lime
+                    term.initColor(235, 340, 690, 0); // Lime
+                    term.initColor(236, 410, 790, 0); // Lime
+                    term.initColor(237, 500, 880, 0); // Bright lime
+                    term.initColor(238, 610, 950, 120); // Bright lime
+                    term.initColor(239, 730, 990, 330); // Light lime
+                    term.initColor(240, 850, 1000, 590); // Pale lime
+                    term.initColor(241, 955, 1000, 880); // Near white (head glow)
                     var i: c_short = 1;
                     while (i <= 12) : (i += 1) {
                         term.initPair(i, 229 + i, @intCast(bg_color));
@@ -1516,15 +1601,15 @@ pub const Cloud = struct {
                 } else if (self.color_mode == .COLOR256) {
                     self.num_color_pairs = 10;
                     term.initPair(1, 22, @intCast(bg_color)); // Very dark green
-                    term.initPair(2, 29, @intCast(bg_color)); // Dark green
-                    term.initPair(3, 36, @intCast(bg_color)); // Teal-green
-                    term.initPair(4, 43, @intCast(bg_color)); // Medium green
-                    term.initPair(5, 49, @intCast(bg_color)); // Bright green
-                    term.initPair(6, 86, @intCast(bg_color)); // Light green
-                    term.initPair(7, 122, @intCast(bg_color)); // Very light green
-                    term.initPair(8, 158, @intCast(bg_color)); // Pale green
-                    term.initPair(9, 194, @intCast(bg_color)); // Very pale green
-                    term.initPair(10, 15, @intCast(bg_color)); // White (head)
+                    term.initPair(2, 58, @intCast(bg_color)); // Dark olive
+                    term.initPair(3, 64, @intCast(bg_color)); // Dark lime
+                    term.initPair(4, 70, @intCast(bg_color)); // Medium lime
+                    term.initPair(5, 76, @intCast(bg_color)); // Lime
+                    term.initPair(6, 112, @intCast(bg_color)); // Lime
+                    term.initPair(7, 118, @intCast(bg_color)); // Bright lime
+                    term.initPair(8, 154, @intCast(bg_color)); // Yellow-lime
+                    term.initPair(9, 191, @intCast(bg_color)); // Pale lime
+                    term.initPair(10, 230, @intCast(bg_color)); // Near white (head)
                 } else {
                     self.num_color_pairs = 3;
                     term.initPair(1, 2, @intCast(bg_color)); // Green

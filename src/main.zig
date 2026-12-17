@@ -268,7 +268,7 @@ fn printHelp(appName: []const u8) noreturn {
     std.debug.print("  -h, --help             show this help message\n", .{});
     std.debug.print("  -V, --version          print the version\n", .{});
     std.debug.print("  -S, --speed=NUM        set the scroll speed, 1-100 (default: 20)\n", .{});
-    std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.)\n", .{});
+    std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.; theme = your terminal's colors)\n", .{});
     std.debug.print("      --colormode=MODE    set color mode (0=mono, 16=16 colors, 256=256 colors, 32=truecolor)\n", .{});
     std.debug.print("  -m, --message=STR      reveal a message in the rain (Enter edits it while running)\n", .{});
     std.debug.print("                         {{time}} and {{date}} are filled in and tick, {{time:HH:mm}} sets a format\n", .{});
@@ -366,6 +366,8 @@ pub fn main(init: std.process.Init) !void {
                 requested_color = .PINK2;
             } else if (std.mem.eql(u8, color_str, "vaporwave")) {
                 requested_color = .VAPORWAVE;
+            } else if (std.mem.eql(u8, color_str, "theme")) {
+                requested_color = .THEME;
             }
         } else if (std.mem.eql(u8, arg, "--colormode") or std.mem.startsWith(u8, arg, "--colormode=")) {
             const mode_str = if (std.mem.indexOfScalar(u8, arg, '=')) |eq|
