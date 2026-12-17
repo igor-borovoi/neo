@@ -52,7 +52,7 @@ _neo-zig() {
     _arguments -s \
         '(-h --help)'{-h,--help}'[show help message]' \
         '(-V --version)'{-V,--version}'[print version]' \
-        '(-S --speed)'{-S,--speed}'=[set scroll speed (default: 20)]:speed (fps)' \
+        '(-S --speed)'{-S,--speed}'=[set scroll speed, 1-100 (default: 20)]:speed' \
         '(-c --color)'{-c,--color}'=[set color]:color:->color' \
         '--colormode=[set color mode]:mode:->colormode' \
         '(-m --message)'{-m,--message}'=[display a message]:message text' \

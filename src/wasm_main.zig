@@ -17,11 +17,10 @@ const KeyResult = enum(u32) { none, pause, reset, speed, charset, quit, color };
 
 var cloud: cloud_mod.Cloud = undefined;
 var color: types.Color = .GREEN;
-var target_fps: f32 = 20.0;
 var charset_name: []const u8 = "mix";
 var color_name: []const u8 = "green";
 
-export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, fps: f32) void {
+export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, speed: f32) void {
     cloud = cloud_mod.Cloud.init(std.heap.wasm_allocator, .{}, .TRUECOLOR, false);
     const seed = (@as(u64, seed_hi) << 32) | seed_lo;
     cloud.setSeed(if (seed == 0) 0x1234567 else seed);
@@ -29,7 +28,7 @@ export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, fp
     charset_name = controls.charsetName(cloud.charset);
     color = std.enums.fromInt(types.Color, color_id) orelse .GREEN;
     color_name = controls.colorName(color);
-    if (fps > 0) target_fps = std.math.clamp(fps, 1.0, 100.0);
+    if (speed > 0) cloud.setSpeed(speed);
 }
 
 export fn neoReset(lines: u32, cols: u32, now_ms: f64) void {
@@ -74,11 +73,11 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
             break :blk .quit;
         },
         KEY_UP => blk: {
-            target_fps = @min(target_fps + 1.0, 100.0);
+            cloud.speedUp();
             break :blk .speed;
         },
         KEY_DOWN => blk: {
-            target_fps = @max(target_fps - 1.0, 1.0);
+            cloud.speedDown();
             break :blk .speed;
         },
         KEY_RIGHT => blk: {
@@ -104,8 +103,8 @@ export fn neoClearRequested() u32 {
     return @intFromBool(term.clearRequested());
 }
 
-export fn neoTargetFps() f32 {
-    return target_fps;
+export fn neoSpeed() f32 {
+    return cloud.speed;
 }
 
 export fn neoPaused() u32 {

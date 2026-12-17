@@ -31,7 +31,6 @@ let cellW = 0;
 let cellH = 0;
 let cols = 0;
 let lines = 0;
-let lastFrame = 0;
 let notifyTimer = 0;
 
 async function main() {
@@ -55,7 +54,7 @@ async function main() {
   const params = new URLSearchParams(location.search);
   const colorId = COLOR_IDS[params.get("color")] ?? COLOR_IDS.green;
   const charsetId = CHARSET_IDS[params.get("charset")] ?? CHARSET_IDS.mix;
-  const fps = parseFloat(params.get("speed")) || 20;
+  const speed = parseFloat(params.get("speed")) || 20;
   let seed = new Uint32Array(2);
   if (params.has("seed")) {
     const n = BigInt(params.get("seed"));
@@ -65,7 +64,7 @@ async function main() {
     crypto.getRandomValues(seed);
   }
 
-  wasm.neoInit(seed[0], seed[1], colorId, charsetId, fps);
+  wasm.neoInit(seed[0], seed[1], colorId, charsetId, speed);
   resize();
 
   window.addEventListener("resize", resize);
@@ -113,10 +112,6 @@ function resize() {
 
 function loop(now) {
   requestAnimationFrame(loop);
-  const targetMs = 1000 / wasm.neoTargetFps();
-  if (now - lastFrame < targetMs - 0.5) return;
-  lastFrame = now;
-
   const words = wasm.neoFrame(now);
   if (wasm.neoClearRequested()) {
     ctx.fillStyle = "#000";
@@ -165,7 +160,7 @@ function onKey(e) {
   const result = wasm.neoOnKey(code, performance.now());
   switch (result) {
     case 2: hideNotification(); break;
-    case 3: notify(" Speed: " + Math.round(wasm.neoTargetFps()) + " "); break;
+    case 3: notify(" Speed: " + Math.round(wasm.neoSpeed()) + " "); break;
     case 4: notify(" Charset: " + wasmString(wasm.neoCharsetNamePtr(), wasm.neoCharsetNameLen()) + " "); break;
     case 5: notify(" Stopped - press Space to restart ", 0); break;
     case 6: notify(" Color: " + wasmString(wasm.neoColorNamePtr(), wasm.neoColorNameLen()) + " "); break;

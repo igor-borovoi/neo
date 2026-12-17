@@ -3,6 +3,13 @@ const term = @import("term.zig");
 const types = @import("types.zig");
 const time = @import("time.zig");
 
+pub const MIN_SPEED: f32 = 1.0;
+pub const MAX_SPEED: f32 = 100.0;
+pub const DEFAULT_SPEED: f32 = 20.0;
+/// Top droplet fall rate (chars/sec) per unit of speed: 20 -> 5, 100 -> 25.
+const CHARS_PER_SEC_PER_SPEED: f32 = 0.25;
+const SPEED_STEP: f32 = 1.0;
+
 pub const Cloud = struct {
     allocator: std.mem.Allocator,
     io: time.Io,
@@ -23,7 +30,8 @@ pub const Cloud = struct {
     col_stat: std.ArrayList(types.ColumnStatus),
     current_attr: ?types.CharAttr = null,
 
-    chars_per_sec: f32 = 4.0, // Slower speed for classic Matrix effect
+    speed: f32 = DEFAULT_SPEED, // User-facing speed setting, see setSpeed()
+    chars_per_sec: f32 = DEFAULT_SPEED * CHARS_PER_SEC_PER_SPEED,
     shading_mode: types.ShadingMode = .RANDOM,
     force_draw_everything: bool = false,
     pause: bool = false,
@@ -225,7 +233,8 @@ pub const Cloud = struct {
         self.charset = .MIX; // Default to mixed mode: Japanese 80%, Cyrillic 10%, Braille 6%, ASCII 4%
         self.droplet_density = 1.5; // Denser rain for fuller effect
         self.droplets_per_sec = 8.0;
-        self.chars_per_sec = 5.0; // Slightly faster for smoother animation
+        self.speed = DEFAULT_SPEED;
+        self.chars_per_sec = DEFAULT_SPEED * CHARS_PER_SEC_PER_SPEED;
         self.shading_mode = .DISTANCE_FROM_HEAD; // Gradual brightness fade like in the movie
         self.force_draw_everything = false;
         self.pause = false;
@@ -383,10 +392,7 @@ pub const Cloud = struct {
         if (self.lines == 0) self.lines = 24;
         if (self.cols == 0) self.cols = 80;
 
-        // Calculate droplets_per_sec based on screen size (like C++ version)
-        // Formula: cols * density / (lines / chars_per_sec)
-        const time_to_fill_screen = @as(f32, @floatFromInt(self.lines)) / self.chars_per_sec;
-        self.droplets_per_sec = @as(f32, @floatFromInt(self.cols)) * self.droplet_density / time_to_fill_screen;
+        self.updateSpawnRate();
 
         // Resize droplets array based on terminal size
         const max_droplets = self.cols; // One potential droplet per column
@@ -479,6 +485,34 @@ pub const Cloud = struct {
         interval_ms = (interval_ms * jitter_factor) / 100;
 
         self.next_glitch_interval_ns = interval_ms * std.time.ns_per_ms;
+    }
+
+    /// Scale spawning with fall speed so the rain keeps the same density.
+    /// Formula: cols * density / (lines / chars_per_sec)
+    fn updateSpawnRate(self: *Cloud) void {
+        const time_to_fill_screen = @as(f32, @floatFromInt(self.lines)) / self.chars_per_sec;
+        self.droplets_per_sec = @as(f32, @floatFromInt(self.cols)) * self.droplet_density / time_to_fill_screen;
+    }
+
+    /// Set the fall speed (clamped to MIN_SPEED..MAX_SPEED). Droplets already
+    /// falling are rescaled too, so the change is visible immediately.
+    pub fn setSpeed(self: *Cloud, new_speed: f32) void {
+        self.speed = std.math.clamp(new_speed, MIN_SPEED, MAX_SPEED);
+        const new_rate = self.speed * CHARS_PER_SEC_PER_SPEED;
+        const ratio = new_rate / self.chars_per_sec;
+        self.chars_per_sec = new_rate;
+        for (self.droplets.items) |*droplet| {
+            droplet.chars_per_sec *= ratio;
+        }
+        self.updateSpawnRate();
+    }
+
+    pub fn speedUp(self: *Cloud) void {
+        self.setSpeed(self.speed + SPEED_STEP);
+    }
+
+    pub fn speedDown(self: *Cloud) void {
+        self.setSpeed(self.speed - SPEED_STEP);
     }
 
     pub fn setColumnSpeeds(self: *Cloud) void {

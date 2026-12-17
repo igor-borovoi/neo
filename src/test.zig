@@ -78,6 +78,20 @@ pub fn main(init: std.process.Init) !void {
         cloud.rain();
     }
 
+    // Speed must change the fall rate of live droplets and the spawn rate
+    cloud.setSpeed(20);
+    const spawn_before = cloud.droplets_per_sec;
+    const rate_before = cloud.droplets.items[cloud.active_droplets.items[0]].chars_per_sec;
+    cloud.setSpeed(100);
+    const rate_after = cloud.droplets.items[cloud.active_droplets.items[0]].chars_per_sec;
+    if (@abs(rate_after / rate_before - 5.0) > 0.01) @panic("setSpeed did not rescale live droplets");
+    if (@abs(cloud.droplets_per_sec / spawn_before - 5.0) > 0.01) @panic("setSpeed did not rescale spawning");
+    for (0..200) |_| cloud.speedDown();
+    if (cloud.speed != cloud_mod.MIN_SPEED) @panic("speedDown did not reach the minimum");
+    for (0..200) |_| cloud.speedUp();
+    if (cloud.speed != cloud_mod.MAX_SPEED) @panic("speedUp did not reach the maximum");
+    std.debug.print("setSpeed test passed!\n", .{});
+
     std.debug.print("spawnDroplets test passed!\n", .{});
     std.debug.print("Cloud reset test passed!\n", .{});
     std.debug.print("Zig neo core logic working correctly!\n", .{});

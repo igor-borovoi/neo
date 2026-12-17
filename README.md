@@ -123,7 +123,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 
 - `color` - green, green2, green3, gold, red, blue, cyan, yellow, orange, purple, pink, pink2, rainbow, vaporwave, gray
 - `charset` - mix, katakana, ascii, extended, english, digits, punc, cyrillic, greek, arabic, hebrew, devanagari, braille, runic, binary, hex
-- `speed` - target FPS (1-100)
+- `speed` - fall speed (1-100, default 20)
 - `seed` - random seed for reproducible rain
 
 ## Running
@@ -170,9 +170,9 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ./zig-out/bin/neo-zig --charset=braille
 ./zig-out/bin/neo-zig --charset=runic
 
-# Speed (characters per second)
-./zig-out/bin/neo-zig -S=2.0    # Slower
-./zig-out/bin/neo-zig -S=8.0    # Faster
+# Speed (1-100, default 20)
+./zig-out/bin/neo-zig -S=10    # Slower
+./zig-out/bin/neo-zig -S=50    # Faster
 
 # Async mode (varying speeds per column)
 ./zig-out/bin/neo-zig --async
@@ -191,7 +191,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ./zig-out/bin/neo-zig --droplets=2
 
 # Combine options
-./zig-out/bin/neo-zig --color=gold --charset=katakana --async -S=3.0
+./zig-out/bin/neo-zig --color=gold --charset=katakana --async -S=30
 ```
 
 ### Controls
@@ -208,7 +208,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ```
 -h, --help             Show help message
 -V, --version          Print version
--S, --speed=NUM        Set scroll speed (default: 8.0)
+-S, --speed=NUM        Set scroll speed, 1-100 (default: 20)
 -c, --color=COLOR      Set color theme
     --colormode=MODE   Set color mode (0=mono, 16, 256, 32=truecolor)
 -m, --message=STR      Display a message
@@ -256,7 +256,7 @@ cp completions/neo-zig.fish ~/.config/fish/completions/
 **A:** Make sure your terminal supports colors. Try `--colormode=16` or `--colormode=0` for monochrome.
 
 **Q:** How do I change the speed?
-**A:** Use `-S=<speed>` where lower values are slower (e.g., `-S=2.0`).
+**A:** Use `-S=<speed>` from 1 to 100 (default 20), where lower values are slower (e.g., `-S=10`), or press `↑` / `↓` while running.
 
 ## License
 

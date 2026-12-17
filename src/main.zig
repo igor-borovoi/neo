@@ -164,7 +164,7 @@ fn resetCloud(cloud: *Cloud) void {
     cloud.force_draw_everything = true;
 }
 
-fn handleInput(cloud: *Cloud, target_fps: *f32, notification: *NotificationState, now: time.Instant) bool {
+fn handleInput(cloud: *Cloud, notification: *NotificationState, now: time.Instant) bool {
     const key = term.getKey();
     if (key == .none) return false;
 
@@ -172,15 +172,15 @@ fn handleInput(cloud: *Cloud, target_fps: *f32, notification: *NotificationState
         .none => unreachable,
         .resize => resetCloud(cloud),
         .up => {
-            target_fps.* = @min(target_fps.* + 1.0, 100.0);
+            cloud.speedUp();
             var buf: [64]u8 = undefined;
-            const msg = std.fmt.bufPrint(&buf, " Speed: {d:.0} ", .{target_fps.*}) catch return true;
+            const msg = std.fmt.bufPrint(&buf, " Speed: {d:.0} ", .{cloud.speed}) catch return true;
             notification.setMessage(msg, 5, now);
         },
         .down => {
-            target_fps.* = @max(target_fps.* - 1.0, 1.0);
+            cloud.speedDown();
             var buf: [64]u8 = undefined;
-            const msg = std.fmt.bufPrint(&buf, " Speed: {d:.0} ", .{target_fps.*}) catch return true;
+            const msg = std.fmt.bufPrint(&buf, " Speed: {d:.0} ", .{cloud.speed}) catch return true;
             notification.setMessage(msg, 5, now);
         },
         .right => {
@@ -241,7 +241,7 @@ fn printHelp(appName: []const u8) noreturn {
     std.debug.print("Options:\n", .{});
     std.debug.print("  -h, --help             show this help message\n", .{});
     std.debug.print("  -V, --version          print the version\n", .{});
-    std.debug.print("  -S, --speed=NUM        set the scroll speed (default: 8.0)\n", .{});
+    std.debug.print("  -S, --speed=NUM        set the scroll speed, 1-100 (default: 20)\n", .{});
     std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.)\n", .{});
     std.debug.print("      --colormode=MODE    set color mode (0=mono, 16=16 colors, 256=256 colors, 32=truecolor)\n", .{});
     std.debug.print("  -m, --message=STR      display a message\n", .{});
@@ -266,7 +266,7 @@ pub fn main(init: std.process.Init) !void {
     const program_name = args_iter.next() orelse "neo-zig";
 
     var usr_color_mode: types.ColorMode = .INVALID;
-    var target_fps: f32 = 20.0; // Balanced animation rate
+    var speed: f32 = cloud_mod.DEFAULT_SPEED;
     var show_help = false;
     var show_version = false;
     var requested_color: ?types.Color = null;
@@ -293,7 +293,7 @@ pub fn main(init: std.process.Init) !void {
                     std.debug.print("Error: {s} requires a value\n", .{arg});
                     std.process.exit(1);
                 };
-            target_fps = std.fmt.parseFloat(f32, speed_str) catch {
+            speed = std.fmt.parseFloat(f32, speed_str) catch {
                 std.debug.print("Error: invalid speed value: {s}\n", .{speed_str});
                 std.process.exit(1);
             };
@@ -464,6 +464,8 @@ pub fn main(init: std.process.Init) !void {
     var cloud = Cloud.init(allocator, init.io, color_mode, use_ascii);
     defer cloud.deinit();
 
+    cloud.setSpeed(speed);
+
     // Apply requested charset
     if (requested_charset) |charset| {
         cloud.charset = charset;
@@ -527,12 +529,11 @@ pub fn main(init: std.process.Init) !void {
     var notification = NotificationState{};
     var notification_was_active = false;
     var prev_time = time.Instant.now(init.io);
-    var prev_delay: u64 = 5;
 
     while (cloud.raining) {
         const cur_time = time.Instant.now(init.io);
 
-        _ = handleInput(&cloud, &target_fps, &notification, cur_time);
+        _ = handleInput(&cloud, &notification, cur_time);
 
         // Check for terminal resize every frame
         checkTerminalResize(&cloud);
@@ -594,18 +595,9 @@ pub fn main(init: std.process.Init) !void {
 
         term.refresh();
 
-        const elapsed = cur_time.since(prev_time);
-
         if (!benchmark_mode) {
-            var calc_delay: u64 = 5;
-            const current_target_ns = @as(u64, @intFromFloat(@round(1.0 / target_fps * 1.0e9)));
-            if (elapsed < current_target_ns) {
-                calc_delay = current_target_ns - elapsed;
-            }
-
-            const cur_delay = (7 * prev_delay + calc_delay) / 8;
-            time.sleep(init.io, cur_delay);
-            prev_delay = cur_delay;
+            // Uncapped: yield briefly so an idle frame doesn't spin a CPU core
+            time.sleep(init.io, std.time.ns_per_ms);
         }
 
         prev_time = cur_time;

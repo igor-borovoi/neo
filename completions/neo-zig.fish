@@ -10,7 +10,7 @@ complete -c neo-zig -s V -l version     -d 'Print version'
 complete -c neo-zig -s a -l async       -d 'Asynchronous scroll speed'
 complete -c neo-zig      -l no-glitch   -d 'Disable glitch animation'
 
-complete -c neo-zig -s S -l speed       -d 'Set scroll speed in FPS (default: 20)' -r
+complete -c neo-zig -s S -l speed       -d 'Set scroll speed, 1-100 (default: 20)' -r
 complete -c neo-zig -s m -l message     -d 'Display a message' -r
 complete -c neo-zig      -l seed        -d 'Random seed for reproducible output' -r
 complete -c neo-zig      -l droplets    -d 'Maximum number of droplets' -r
