@@ -72,6 +72,26 @@ irm https://raw.githubusercontent.com/igor-borovoi/neo/main/run.ps1 | iex
 
 From cmd, wrap either one: `powershell -c "irm https://raw.githubusercontent.com/igor-borovoi/neo/main/run.ps1 | iex"`. You can also download the `.exe` from the [latest release](https://github.com/igor-borovoi/neo/releases/latest). Windows Terminal is recommended.
 
+### Uninstall
+
+The installer adds a single file and the app saves no settings, so deleting that file removes everything.
+
+Linux and macOS (add `sudo` before `rm` if permission is denied):
+
+```bash
+rm "$(command -v neo-zig)"
+```
+
+If `neo-zig` is not found, delete it from `/usr/local/bin` or `~/.local/bin`.
+
+Windows, in PowerShell:
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\neo-zig"
+```
+
+If you added that folder to your PATH, remove the entry too. If you installed to your own `INSTALL_DIR`, delete only `neo-zig` (or `neo-zig.exe`) from that folder.
+
 ## Prerequisites
 
 **neo-zig** works on Linux and other UNIX-like operating systems (macOS, FreeBSD) via ncurses, and natively on Windows 10+ via the built-in console VT support (Windows Terminal recommended).
