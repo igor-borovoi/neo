@@ -129,7 +129,22 @@ jobs:
           echo "/usr/local/zig" >> "$GITHUB_PATH"
 
       - name: Build
-        run: zig build -Doptimize=ReleaseFast
+        # `zig build` targets the runner's own macOS version, which locks out
+        # everyone on an older one. With an explicit target Zig no longer finds
+        # Apple's SDK by itself, so compile directly and pass its paths.
+        run: |
+          SDK="$(xcrun --show-sdk-path)"
+          mkdir -p zig-out/bin
+          zig build-exe -OReleaseFast -target aarch64-macos.11.0 -mcpu baseline \
+            -Mroot=src/main.zig -lc -lncurses --name neo-zig \
+            --sysroot "$SDK" -L /usr/lib -I "$SDK/usr/include" \
+            -femit-bin=zig-out/bin/neo-zig
+
+      - name: Check the binary
+        run: |
+          zig-out/bin/neo-zig --version
+          otool -L zig-out/bin/neo-zig
+          otool -l zig-out/bin/neo-zig | grep -E 'minos 11\.0$'
 
       - name: Upload to release
         env:
