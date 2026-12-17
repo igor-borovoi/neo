@@ -5,6 +5,7 @@ const c = @cImport({
     @cInclude("locale.h");
 });
 
+const builtin = @import("builtin");
 const types = @import("types.zig");
 
 var locale_str: ?[]const u8 = null;
@@ -13,6 +14,11 @@ pub fn initTerm(usr_color_mode: types.ColorMode) types.ColorMode {
     if (c.setlocale(c.LC_ALL, "")) |loc| locale_str = std.mem.span(loc);
 
     _ = c.initscr();
+    disableRepeatChar();
+    // After Esc, ncurses waits to see whether an arrow or function key
+    // sequence follows. Its default of one second froze the screen when
+    // closing the message box with Esc; 25 ms is plenty for a local terminal.
+    _ = c.set_escdelay(25);
     if (c.has_colors()) {
         _ = c.start_color();
     }
@@ -30,6 +36,27 @@ pub fn initTerm(usr_color_mode: types.ColorMode) types.ColorMode {
         return if (c.can_change_color()) .TRUECOLOR else .COLOR256;
     }
     return .COLOR16;
+}
+
+/// Apple's system ncurses (6.0 from 2015) mishandles the terminfo `rep`
+/// capability for non-ASCII characters: a run of identical ones, like the
+/// message box border, is dropped from the output. Terminals whose terminfo
+/// has `rep` (kitty, for one) then show a broken box. Clearing the capability
+/// makes ncurses write every cell out. Newer ncurses hides this struct and
+/// the problem has only been seen with Apple's copy, so this is limited to
+/// macOS.
+fn disableRepeatChar() void {
+    // Comptime branch: term.h is only imported when building for macOS
+    if (builtin.os.tag == .macos) {
+        const t = @cImport({
+            @cInclude("term.h");
+        });
+        const repeat_char_index = 121; // `repeat_char` in term.h
+        const term = t.cur_term orelse return;
+        if (term.*.type.num_Strings > repeat_char_index) {
+            term.*.type.Strings[repeat_char_index] = null;
+        }
+    }
 }
 
 pub fn endTerm() void {
@@ -78,8 +105,12 @@ pub fn cols() u16 {
     return @intCast(c.COLS);
 }
 
+/// `erase` rather than `clear`: `clear` also makes the next refresh wipe the
+/// real terminal and repaint every cell, which shows as a blank flash followed
+/// by all the rain popping back at once. With `erase` ncurses only sends the
+/// cells that differ after the redraw.
 pub fn clearScreen() void {
-    _ = c.clear();
+    _ = c.erase();
 }
 
 pub fn attrSet(bold: bool, pair: i16) void {
