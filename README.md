@@ -236,7 +236,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 - `Enter` - Add or edit the message (`Enter` shows it, `Esc` cancels, empty text removes it)
 - `↑` / `↓` - Increase/decrease speed
 - `←` / `→` - Cycle through charsets
-- `c` - Cycle through colors
+- `c` / `Shift+C` - Next/previous color
 
 ### All Options
 

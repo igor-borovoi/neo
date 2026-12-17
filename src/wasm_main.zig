@@ -91,8 +91,8 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
             cloud.togglePause();
             break :blk .pause;
         },
-        'c' => blk: {
-            color = controls.cycleColorForward(color);
+        'c', 'C' => blk: {
+            color = if (code == 'c') controls.cycleColorForward(color) else controls.cycleColorBackward(color);
             cloud.setColor(color) catch break :blk .none;
             color_name = controls.colorName(color);
             cloud.force_draw_everything = true;

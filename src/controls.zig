@@ -99,6 +99,13 @@ pub fn cycleColorForward(color: types.Color) types.Color {
     return .GREEN;
 }
 
+pub fn cycleColorBackward(color: types.Color) types.Color {
+    if (findColorIndex(color)) |idx| {
+        return COLOR_CYCLE[(idx + COLOR_CYCLE.len - 1) % COLOR_CYCLE.len];
+    }
+    return .GREEN;
+}
+
 pub fn findCharsetIndex(charset: types.Charset) ?usize {
     for (CHARSET_CYCLE, 0..) |cs, i| {
         if (cs == charset) return i;

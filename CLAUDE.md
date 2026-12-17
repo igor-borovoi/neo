@@ -95,4 +95,4 @@ The `getAttr()` function in cloud.zig:1442 controls all brightness/color calcula
 - `Enter` - Add/edit the hidden message
 - `↑` / `↓` - Increase/decrease fall speed (1-100; frame rate is uncapped and independent of speed)
 - `←` / `→` - Cycle through charsets
-- `c` - Cycle through colors
+- `c` / `Shift+C` - Next/previous color

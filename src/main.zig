@@ -224,8 +224,9 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
             // Esc pauses, as it does in the browser; `q` quits
             'p', 27 => cloud.togglePause(),
             '\r', '\n' => editor.open(cloud.message.template.items),
-            'c' => {
-                cloud.setColor(controls.cycleColorForward(cloud.color)) catch return true;
+            'c', 'C' => {
+                const next = if (ch == 'c') controls.cycleColorForward(cloud.color) else controls.cycleColorBackward(cloud.color);
+                cloud.setColor(next) catch return true;
                 cloud.force_draw_everything = true;
                 var buf: [64]u8 = undefined;
                 const msg = std.fmt.bufPrint(&buf, " Color: {s} ", .{controls.colorName(cloud.color)}) catch return true;
