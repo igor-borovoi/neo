@@ -12,19 +12,9 @@ tasks:
 
   dev:
     desc: Run the native app, rebuilding and restarting it on source changes
-    watch: true
     interactive: true
-    # method none: never skip as "up to date"; the app must start on every invocation
-    method: none
-    sources:
-      - src/**/*.zig
-      - build.zig
     cmds:
-      # Quitting the app (q, exit 0) stops the watcher: $$ is the task process
-      # itself, and watch-triggered restarts cancel the command before the kill runs.
-      # Build failures skip the kill, so the watcher survives compile errors.
-      # /bin/kill because Task's shell interpreter has no kill builtin.
-      - zig build run -- {{.CLI_ARGS}} && /bin/kill -INT $$
+      - bash scripts/dev.sh {{.CLI_ARGS}}
 
   web:dev:
     desc: Serve the wasm version and rebuild on source changes (browser auto-reloads)
@@ -49,7 +39,8 @@ tasks:
   web:dev:watch:
     internal: true
     cmds:
-      - task --watch web:dev:rebuild
+      # `task` is installed as `go-task` on some systems, such as Arch
+      - "{{.TASK_EXE}} --watch web:dev:rebuild"
 
   web:dev:keys:
     internal: true
