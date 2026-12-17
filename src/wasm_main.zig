@@ -19,6 +19,7 @@ var cloud: cloud_mod.Cloud = undefined;
 var color: types.Color = .GREEN;
 var charset_name: []const u8 = "mix";
 var color_name: []const u8 = "green";
+var message_buf: [256]u8 = undefined;
 
 export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, speed: f32) void {
     cloud = cloud_mod.Cloud.init(std.heap.wasm_allocator, .{}, .TRUECOLOR, false);
@@ -31,20 +32,39 @@ export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, sp
     if (speed > 0) cloud.setSpeed(speed);
 }
 
+/// The host writes UTF-8 text here, then calls `neoSetMessage` with its length
+/// (before `neoReset`, which lays the message out).
+export fn neoMessageBuf() [*]u8 {
+    return &message_buf;
+}
+
+export fn neoMessageBufLen() u32 {
+    return message_buf.len;
+}
+
+export fn neoSetMessage(len: u32) void {
+    cloud.setMessage(message_buf[0..@min(len, message_buf.len)]) catch return;
+}
+
+/// Replace the message and resume if paused; length 0 removes it.
+export fn neoShowMessage(len: u32, now_ms: f64) void {
+    setClock(now_ms);
+    if (cloud.pause) cloud.togglePause();
+    cloud.showMessage(message_buf[0..@min(len, message_buf.len)]) catch return;
+}
+
+/// Set the screen size. After the first call this keeps the rain already falling.
 export fn neoReset(lines: u32, cols: u32, now_ms: f64) void {
     setClock(now_ms);
     term.setSize(@intCast(@min(lines, 0xFFFF)), @intCast(@min(cols, 0xFFFF)));
-    cloud.reset() catch return;
+    (if (cloud.col_stat.items.len == 0) cloud.reset() else cloud.resize()) catch return;
     cloud.setColor(color) catch return;
-    cloud.raining = true;
 }
 
 export fn neoFrame(now_ms: f64) u32 {
     setClock(now_ms);
     term.beginFrame();
-    if (cloud.raining) {
-        cloud.rain();
-    }
+    if (cloud.raining) cloud.rain();
     return @intCast(term.opsLen());
 }
 
@@ -55,9 +75,15 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
             cloud.reset() catch break :blk .none;
             cloud.force_draw_everything = true;
             cloud.raining = true;
+            cloud.pause = false;
             break :blk .reset;
         },
-        'p' => blk: {
+        'q' => blk: {
+            cloud.raining = false;
+            cloud.pause = false;
+            break :blk .quit;
+        },
+        'p', 27 => blk: {
             cloud.togglePause();
             break :blk .pause;
         },
@@ -67,10 +93,6 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
             color_name = controls.colorName(color);
             cloud.force_draw_everything = true;
             break :blk .color;
-        },
-        'q', 27 => blk: {
-            cloud.raining = false;
-            break :blk .quit;
         },
         KEY_UP => blk: {
             cloud.speedUp();

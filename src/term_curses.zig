@@ -50,6 +50,8 @@ pub fn getKey() types.Key {
         c.KEY_LEFT => .left,
         c.KEY_RIGHT => .right,
         c.KEY_RESIZE => .resize,
+        c.KEY_ENTER => .{ .char = '\n' },
+        c.KEY_BACKSPACE => .{ .char = 127 },
         else => if (ch >= 0 and ch < 256) .{ .char = @intCast(ch) } else .none,
     };
 }

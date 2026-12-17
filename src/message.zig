@@ -1,0 +1,244 @@
+//! Hidden message layer: big letters that exist only as a mask over the
+//! screen. `Cloud.getAttr` brightens the rain where it passes through a letter
+//! and dims it elsewhere. Letter cells also keep their character after the
+//! stream has moved on ("held"), so the rain gradually develops the text.
+const std = @import("std");
+
+const GLYPH_W = 5;
+const GLYPH_H = 7;
+/// Glyph plus one pixel of spacing
+const ADVANCE_X = GLYPH_W + 1;
+const ADVANCE_Y = GLYPH_H + 1;
+const MAX_SCALE = 8;
+
+const START_DELAY_MS = 4_000; // let the rain fill the screen first
+const FADE_MS = 2_000;
+const HOLD_MS = 20_000;
+const GAP_MS = 15_000;
+/// Longest step the clock takes in one frame, so a pause doesn't skip ahead
+const MAX_STEP_MS = 250;
+
+pub const CellState = enum { normal, letter, backdrop };
+
+pub const MessageLayer = struct {
+    text: std.ArrayList(u8) = .empty,
+    mask: std.ArrayList(bool) = .empty,
+    /// Per cell: char pool index + 1 of the character left behind, 0 if none
+    held: std.ArrayList(u16) = .empty,
+    any_held: bool = false,
+    cols: usize = 0,
+    elapsed_ns: u64 = 0,
+    /// 0 = hidden, 1 = fully shown
+    intensity: f32 = 0.0,
+
+    pub fn deinit(self: *MessageLayer, allocator: std.mem.Allocator) void {
+        self.text.deinit(allocator);
+        self.mask.deinit(allocator);
+        self.held.deinit(allocator);
+    }
+
+    /// Takes UTF-8. The font covers ASCII, lowercase is shown as uppercase and
+    /// anything else becomes '?'. Takes effect at the next `layout`.
+    pub fn setText(self: *MessageLayer, allocator: std.mem.Allocator, text: []const u8) !void {
+        self.text.clearRetainingCapacity();
+        for (text) |byte| {
+            if (byte & 0xC0 == 0x80) continue; // UTF-8 continuation byte
+            const upper = std.ascii.toUpper(byte);
+            const shown: u8 = if (std.ascii.isWhitespace(byte)) ' ' else if (upper >= ' ' and upper <= '_') upper else '?';
+            try self.text.append(allocator, shown);
+        }
+        const trimmed = std.mem.trim(u8, self.text.items, " ");
+        std.mem.copyForwards(u8, self.text.items, trimmed);
+        self.text.shrinkRetainingCapacity(trimmed.len);
+    }
+
+    /// Rebuild the mask for a screen size, using the largest letters that fit.
+    pub fn layout(self: *MessageLayer, allocator: std.mem.Allocator, lines: usize, cols: usize) !void {
+        self.elapsed_ns = 0;
+        self.intensity = 0.0;
+        self.cols = cols;
+        self.any_held = false;
+        if (self.text.items.len == 0) return;
+
+        try self.mask.resize(allocator, lines * cols);
+        @memset(self.mask.items, false);
+        try self.held.resize(allocator, lines * cols);
+        @memset(self.held.items, 0);
+
+        // Terminal cells are about twice as tall as wide, so prefer 2:1 pixels
+        // and fall back to narrower ones before dropping a size.
+        var sy: usize = MAX_SCALE;
+        while (sy > 0) : (sy -= 1) {
+            for ([_]usize{ 2 * sy, (3 * sy + 1) / 2 }) |sx| {
+                if (self.fits(lines, cols, sx, sy)) return self.paint(lines, cols, sx, sy);
+            }
+        }
+        // Last resort: narrow letters, breaking words and clipping if needed
+        self.paint(lines, cols, 1, 1);
+    }
+
+    /// Skip the initial delay, for a message entered while it is already raining.
+    pub fn startNow(self: *MessageLayer) void {
+        self.elapsed_ns = START_DELAY_MS * std.time.ns_per_ms;
+    }
+
+    pub fn hold(self: *MessageLayer, line: usize, col: usize, char_pool_idx: u16) void {
+        self.held.items[line * self.cols + col] = char_pool_idx + 1;
+        self.any_held = true;
+    }
+
+    pub fn advance(self: *MessageLayer, step_ns: u64) void {
+        if (self.text.items.len == 0) return;
+        self.elapsed_ns += @min(step_ns, MAX_STEP_MS * std.time.ns_per_ms);
+        self.intensity = intensityAt(self.elapsed_ns / std.time.ns_per_ms);
+    }
+
+    /// `noise` is a stable per-cell value: cells join and leave the message at
+    /// different moments, which makes it dissolve in and out in any color mode.
+    pub fn cellState(self: *const MessageLayer, line: usize, col: usize, noise: u32) CellState {
+        if (self.intensity <= 0.0) return .normal;
+        if (@as(f32, @floatFromInt(noise % 1000)) >= self.intensity * 1000.0) return .normal;
+        const idx = line * self.cols + col;
+        if (idx >= self.mask.items.len) return .normal;
+        return if (self.mask.items[idx]) .letter else .backdrop;
+    }
+
+    fn fits(self: *const MessageLayer, lines: usize, cols: usize, sx: usize, sy: usize) bool {
+        const per_row = charsPerRow(cols, sx);
+        if (per_row == 0) return false;
+        var rows: usize = 0;
+        var it = RowIterator{ .text = self.text.items, .width = per_row };
+        while (it.next()) |_| rows += 1;
+        return !it.broke_word and rows * ADVANCE_Y * sy <= lines + sy;
+    }
+
+    fn paint(self: *MessageLayer, lines: usize, cols: usize, sx: usize, sy: usize) void {
+        const per_row = @max(charsPerRow(cols, sx), 1);
+        var rows: usize = 0;
+        var counter = RowIterator{ .text = self.text.items, .width = per_row };
+        while (counter.next()) |_| rows += 1;
+
+        var top = (lines -| (rows * ADVANCE_Y - 1) * sy) / 2;
+        var it = RowIterator{ .text = self.text.items, .width = per_row };
+        while (it.next()) |row| : (top += ADVANCE_Y * sy) {
+            const left = (cols -| (row.len * ADVANCE_X - 1) * sx) / 2;
+            for (row, 0..) |ch, i| {
+                const glyph = font[ch - ' '];
+                for (0..GLYPH_W * sx) |dx| {
+                    for (0..GLYPH_H * sy) |dy| {
+                        if ((glyph[dx / sx] >> @intCast(dy / sy)) & 1 == 0) continue;
+                        const line = top + dy;
+                        const col = left + i * ADVANCE_X * sx + dx;
+                        if (line < lines and col < cols) self.mask.items[line * cols + col] = true;
+                    }
+                }
+            }
+        }
+    }
+};
+
+fn charsPerRow(cols: usize, sx: usize) usize {
+    return (cols + sx) / (ADVANCE_X * sx);
+}
+
+fn intensityAt(elapsed_ms: u64) f32 {
+    if (elapsed_ms < START_DELAY_MS) return 0.0;
+    const t = (elapsed_ms - START_DELAY_MS) % (FADE_MS + HOLD_MS + FADE_MS + GAP_MS);
+    const fade: f32 = FADE_MS;
+    if (t < FADE_MS) return @as(f32, @floatFromInt(t)) / fade;
+    if (t < FADE_MS + HOLD_MS) return 1.0;
+    if (t < FADE_MS + HOLD_MS + FADE_MS) return 1.0 - @as(f32, @floatFromInt(t - FADE_MS - HOLD_MS)) / fade;
+    return 0.0;
+}
+
+/// Greedy word wrap
+const RowIterator = struct {
+    text: []const u8,
+    width: usize,
+    pos: usize = 0,
+    broke_word: bool = false,
+
+    fn next(self: *RowIterator) ?[]const u8 {
+        while (self.pos < self.text.len and self.text[self.pos] == ' ') self.pos += 1;
+        if (self.pos >= self.text.len) return null;
+        const start = self.pos;
+        var end = @min(start + self.width, self.text.len);
+        if (end < self.text.len and self.text[end] != ' ') {
+            if (std.mem.lastIndexOfScalar(u8, self.text[start..end], ' ')) |space| {
+                end = start + space;
+            } else {
+                self.broke_word = true;
+            }
+        }
+        self.pos = end;
+        return std.mem.trimEnd(u8, self.text[start..end], " ");
+    }
+};
+
+/// 5x7 font for ' '..'_'. Each byte is a column, lowest bit at the top.
+const font = [_][GLYPH_W]u8{
+    .{ 0x00, 0x00, 0x00, 0x00, 0x00 }, // space
+    .{ 0x00, 0x00, 0x5F, 0x00, 0x00 }, // !
+    .{ 0x00, 0x07, 0x00, 0x07, 0x00 }, // "
+    .{ 0x14, 0x7F, 0x14, 0x7F, 0x14 }, // #
+    .{ 0x24, 0x2A, 0x7F, 0x2A, 0x12 }, // $
+    .{ 0x23, 0x13, 0x08, 0x64, 0x62 }, // %
+    .{ 0x36, 0x49, 0x56, 0x20, 0x50 }, // &
+    .{ 0x00, 0x08, 0x07, 0x03, 0x00 }, // '
+    .{ 0x00, 0x1C, 0x22, 0x41, 0x00 }, // (
+    .{ 0x00, 0x41, 0x22, 0x1C, 0x00 }, // )
+    .{ 0x2A, 0x1C, 0x7F, 0x1C, 0x2A }, // *
+    .{ 0x08, 0x08, 0x3E, 0x08, 0x08 }, // +
+    .{ 0x00, 0x50, 0x30, 0x00, 0x00 }, // ,
+    .{ 0x08, 0x08, 0x08, 0x08, 0x08 }, // -
+    .{ 0x00, 0x60, 0x60, 0x00, 0x00 }, // .
+    .{ 0x20, 0x10, 0x08, 0x04, 0x02 }, // /
+    .{ 0x3E, 0x51, 0x49, 0x45, 0x3E }, // 0
+    .{ 0x00, 0x42, 0x7F, 0x40, 0x00 }, // 1
+    .{ 0x42, 0x61, 0x51, 0x49, 0x46 }, // 2
+    .{ 0x21, 0x41, 0x45, 0x4B, 0x31 }, // 3
+    .{ 0x18, 0x14, 0x12, 0x7F, 0x10 }, // 4
+    .{ 0x27, 0x45, 0x45, 0x45, 0x39 }, // 5
+    .{ 0x3C, 0x4A, 0x49, 0x49, 0x30 }, // 6
+    .{ 0x01, 0x71, 0x09, 0x05, 0x03 }, // 7
+    .{ 0x36, 0x49, 0x49, 0x49, 0x36 }, // 8
+    .{ 0x06, 0x49, 0x49, 0x29, 0x1E }, // 9
+    .{ 0x00, 0x36, 0x36, 0x00, 0x00 }, // :
+    .{ 0x00, 0x56, 0x36, 0x00, 0x00 }, // ;
+    .{ 0x08, 0x14, 0x22, 0x41, 0x00 }, // <
+    .{ 0x14, 0x14, 0x14, 0x14, 0x14 }, // =
+    .{ 0x00, 0x41, 0x22, 0x14, 0x08 }, // >
+    .{ 0x02, 0x01, 0x51, 0x09, 0x06 }, // ?
+    .{ 0x32, 0x49, 0x79, 0x41, 0x3E }, // @
+    .{ 0x7E, 0x11, 0x11, 0x11, 0x7E }, // A
+    .{ 0x7F, 0x49, 0x49, 0x49, 0x36 }, // B
+    .{ 0x3E, 0x41, 0x41, 0x41, 0x22 }, // C
+    .{ 0x7F, 0x41, 0x41, 0x22, 0x1C }, // D
+    .{ 0x7F, 0x49, 0x49, 0x49, 0x41 }, // E
+    .{ 0x7F, 0x09, 0x09, 0x09, 0x01 }, // F
+    .{ 0x3E, 0x41, 0x49, 0x49, 0x7A }, // G
+    .{ 0x7F, 0x08, 0x08, 0x08, 0x7F }, // H
+    .{ 0x00, 0x41, 0x7F, 0x41, 0x00 }, // I
+    .{ 0x20, 0x40, 0x41, 0x3F, 0x01 }, // J
+    .{ 0x7F, 0x08, 0x14, 0x22, 0x41 }, // K
+    .{ 0x7F, 0x40, 0x40, 0x40, 0x40 }, // L
+    .{ 0x7F, 0x02, 0x0C, 0x02, 0x7F }, // M
+    .{ 0x7F, 0x04, 0x08, 0x10, 0x7F }, // N
+    .{ 0x3E, 0x41, 0x41, 0x41, 0x3E }, // O
+    .{ 0x7F, 0x09, 0x09, 0x09, 0x06 }, // P
+    .{ 0x3E, 0x41, 0x51, 0x21, 0x5E }, // Q
+    .{ 0x7F, 0x09, 0x19, 0x29, 0x46 }, // R
+    .{ 0x46, 0x49, 0x49, 0x49, 0x31 }, // S
+    .{ 0x01, 0x01, 0x7F, 0x01, 0x01 }, // T
+    .{ 0x3F, 0x40, 0x40, 0x40, 0x3F }, // U
+    .{ 0x1F, 0x20, 0x40, 0x20, 0x1F }, // V
+    .{ 0x3F, 0x40, 0x38, 0x40, 0x3F }, // W
+    .{ 0x63, 0x14, 0x08, 0x14, 0x63 }, // X
+    .{ 0x07, 0x08, 0x70, 0x08, 0x07 }, // Y
+    .{ 0x61, 0x51, 0x49, 0x45, 0x43 }, // Z
+    .{ 0x00, 0x7F, 0x41, 0x41, 0x00 }, // [
+    .{ 0x02, 0x04, 0x08, 0x10, 0x20 }, // backslash
+    .{ 0x00, 0x41, 0x41, 0x7F, 0x00 }, // ]
+    .{ 0x04, 0x02, 0x01, 0x02, 0x04 }, // ^
+    .{ 0x40, 0x40, 0x40, 0x40, 0x40 }, // _
+};

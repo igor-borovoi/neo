@@ -3,6 +3,8 @@ const types = @import("types.zig");
 const cloud_mod = @import("cloud.zig");
 const Cloud = cloud_mod.Cloud;
 const time = @import("time.zig");
+const Editor = @import("editor.zig").Editor;
+const MessageLayer = @import("message.zig").MessageLayer;
 
 pub fn main(init: std.process.Init) !void {
     std.debug.print("Testing Zig neo without ncurses...\n", .{});
@@ -101,6 +103,34 @@ pub fn main(init: std.process.Init) !void {
     }
     if (!seen[0] or !seen[1]) @panic("getChar does not reach the whole charset");
     std.debug.print("getChar coverage test passed!\n", .{});
+
+    // Message layout must never fail or write outside the mask, at any size
+    var layer = MessageLayer{};
+    defer layer.deinit(allocator);
+    const messages = [_][]const u8{ "", "   ", "HI", "Wake up, Neo...", "supercalifragilisticexpialidocious", "caf\u{e9} \u{65e5}\u{672c}", "{|}~" ** 60 };
+    for (messages) |text| {
+        try layer.setText(allocator, text);
+        for (1..40) |l| {
+            for (1..140) |c| try layer.layout(allocator, l, c);
+        }
+    }
+    try layer.setText(allocator, "HI");
+    try layer.layout(allocator, 24, 80);
+    if (std.mem.indexOfScalar(bool, layer.mask.items, true) == null) @panic("message mask is empty");
+    std.debug.print("message layout test passed!\n", .{});
+
+    // Editor: insert in the middle, delete, submit
+    var editor = Editor{};
+    editor.open("NO");
+    _ = editor.handleKey(.left);
+    _ = editor.handleKey(.{ .char = 'E' });
+    _ = editor.handleKey(.{ .char = 'x' });
+    _ = editor.handleKey(.{ .char = 127 });
+    if (!std.mem.eql(u8, editor.text(), "NEO")) @panic("editor editing is wrong");
+    for (0..400) |_| _ = editor.handleKey(.{ .char = 'A' });
+    if (editor.text().len != editor.buf.len) @panic("editor did not stop at its limit");
+    if (editor.handleKey(.{ .char = '\n' }) != .submitted or editor.active) @panic("editor did not submit");
+    std.debug.print("editor test passed!\n", .{});
 
     std.debug.print("spawnDroplets test passed!\n", .{});
     std.debug.print("Cloud reset test passed!\n", .{});

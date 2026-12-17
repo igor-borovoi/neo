@@ -6,6 +6,7 @@ const cloud_mod = @import("cloud.zig");
 const Cloud = cloud_mod.Cloud;
 const time = @import("time.zig");
 const controls = @import("controls.zig");
+const Editor = @import("editor.zig").Editor;
 
 const charsetName = controls.charsetName;
 const cycleCharsetForward = controls.cycleCharsetForward;
@@ -164,13 +165,33 @@ fn resetCloud(cloud: *Cloud) void {
     cloud.force_draw_everything = true;
 }
 
-fn handleInput(cloud: *Cloud, notification: *NotificationState, now: time.Instant) bool {
+fn resizeCloud(cloud: *Cloud) void {
+    cloud.resize() catch |err| {
+        std.debug.print("Resize failed: {}\n", .{err});
+    };
+}
+
+fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState, now: time.Instant) bool {
     const key = term.getKey();
     if (key == .none) return false;
 
+    // Ctrl+C arrives as a raw key on Windows and must quit from the editor too
+    const ctrl_c = key == .char and key.char == 3;
+    if (editor.active and key != .resize and !ctrl_c) {
+        switch (editor.handleKey(key)) {
+            .editing => {},
+            .submitted => {
+                if (cloud.pause) cloud.togglePause();
+                cloud.showMessage(editor.text()) catch return true;
+            },
+            .cancelled => cloud.force_draw_everything = true, // erase the box
+        }
+        return true;
+    }
+
     switch (key) {
         .none => unreachable,
-        .resize => resetCloud(cloud),
+        .resize => resizeCloud(cloud),
         .up => {
             cloud.speedUp();
             var buf: [64]u8 = undefined;
@@ -196,8 +217,12 @@ fn handleInput(cloud: *Cloud, notification: *NotificationState, now: time.Instan
             notification.setMessage(msg, 5, now);
         },
         .char => |ch| switch (ch) {
-            ' ' => resetCloud(cloud),
+            ' ' => {
+                resetCloud(cloud);
+                cloud.pause = false;
+            },
             'p' => cloud.togglePause(),
+            '\r', '\n' => editor.open(cloud.message.text.items),
             'c' => {
                 cloud.setColor(controls.cycleColorForward(cloud.color)) catch return true;
                 cloud.force_draw_everything = true;
@@ -219,7 +244,7 @@ fn checkTerminalResize(cloud: *Cloud) void {
     const new_cols = term.cols();
 
     if (new_lines != cloud.lines or new_cols != cloud.cols) {
-        resetCloud(cloud);
+        resizeCloud(cloud);
         term.clearScreen();
     }
 }
@@ -244,7 +269,7 @@ fn printHelp(appName: []const u8) noreturn {
     std.debug.print("  -S, --speed=NUM        set the scroll speed, 1-100 (default: 20)\n", .{});
     std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.)\n", .{});
     std.debug.print("      --colormode=MODE    set color mode (0=mono, 16=16 colors, 256=256 colors, 32=truecolor)\n", .{});
-    std.debug.print("  -m, --message=STR      display a message\n", .{});
+    std.debug.print("  -m, --message=STR      reveal a message in the rain (Enter edits it while running)\n", .{});
     std.debug.print("  -a, --async            asynchronous scroll speed\n", .{});
     std.debug.print("      --charset=STR      character set: katakana, mix, ascii, cyrillic, braille, greek, etc.\n", .{});
     std.debug.print("                         mix = Japanese 60%%, Cyrillic 20%%, Braille 12%%, ASCII 8%%\n", .{});
@@ -527,13 +552,14 @@ pub fn main(init: std.process.Init) !void {
 
     // Main loop
     var notification = NotificationState{};
+    var editor = Editor{ .ascii_borders = use_ascii };
     var notification_was_active = false;
     var prev_time = time.Instant.now(init.io);
 
     while (cloud.raining) {
         const cur_time = time.Instant.now(init.io);
 
-        _ = handleInput(&cloud, &notification, cur_time);
+        _ = handleInput(&cloud, &editor, &notification, cur_time);
 
         // Check for terminal resize every frame
         checkTerminalResize(&cloud);
@@ -591,6 +617,11 @@ pub fn main(init: std.process.Init) !void {
             if (bench_elapsed_sec >= bench_total_sec) {
                 cloud.raining = false;
             }
+        }
+
+        if (editor.active) {
+            editor.draw();
+            cloud.current_attr = null; // the box changed the terminal attributes
         }
 
         term.refresh();

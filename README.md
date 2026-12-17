@@ -27,7 +27,7 @@
 - Supports 16/256 colors and truecolor
 - Handles terminal resizing
 - Async mode for varying column speeds
-- Display custom messages
+- Hidden messages: big letters revealed by the rain as it falls
 - Benchmark mode for performance testing
 
 ## Quick Start
@@ -124,6 +124,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 - `color` - green, green2, green3, gold, red, blue, cyan, yellow, orange, purple, pink, pink2, rainbow, vaporwave, gray
 - `charset` - mix, katakana, ascii, extended, english, digits, punc, cyrillic, greek, arabic, hebrew, devanagari, braille, runic, binary, hex
 - `speed` - fall speed (1-100, default 20)
+- `message` - text revealed in the rain, e.g. `message=WAKE+UP+NEO`
 - `seed` - random seed for reproducible rain
 
 ## Running
@@ -177,7 +178,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 # Async mode (varying speeds per column)
 ./zig-out/bin/neo-zig --async
 
-# Display a message
+# Reveal a message in the rain (press Enter while running to edit it)
 ./zig-out/bin/neo-zig --message="WAKE UP NEO"
 
 # Benchmark mode (run for N seconds and show performance stats)
@@ -196,9 +197,11 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 
 ### Controls
 
-- `q` or `ESC` - Quit
+- `q` - Quit
+- `ESC` - Quit (in the browser: pause/resume, same as `p`)
 - `p` - Pause/Resume
-- `Space` - Reset
+- `Space` - Restart the animation
+- `Enter` - Add or edit the message (`Enter` shows it, `Esc` cancels, empty text removes it)
 - `↑` / `↓` - Increase/decrease speed
 - `←` / `→` - Cycle through charsets
 - `c` - Cycle through colors
@@ -211,7 +214,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 -S, --speed=NUM        Set scroll speed, 1-100 (default: 20)
 -c, --color=COLOR      Set color theme
     --colormode=MODE   Set color mode (0=mono, 16, 256, 32=truecolor)
--m, --message=STR      Display a message
+-m, --message=STR      Reveal a message in the rain
 -a, --async            Asynchronous scroll speed per column
     --charset=STR      Set character set
     --benchmark=SECS   Run in benchmark mode for N seconds

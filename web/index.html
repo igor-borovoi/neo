@@ -36,6 +36,41 @@
       transition: opacity 2s;
       pointer-events: none;
     }
+    #editor {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      box-sizing: border-box;
+      width: min(620px, 94vw);
+      margin: 0;
+      padding: 12px 14px;
+      border: 1px solid #5f5;
+      background: #000;
+      color: #5f5;
+      font: 16px Menlo, Monaco, Consolas, monospace;
+      display: none;
+    }
+    #editor span {
+      position: absolute;
+      left: 12px;
+      padding: 0 8px;
+      background: #000;
+      font-size: 13px;
+    }
+    #editor .title { top: -9px; }
+    #editor .help { bottom: -9px; }
+    #editor input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 4px 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: #dfd;
+      font: inherit;
+      caret-color: #5f5;
+    }
     #error {
       position: fixed;
       top: 40%;
@@ -50,7 +85,12 @@
 <body>
   <canvas id="screen"></canvas>
   <div id="notification"></div>
-  <div id="hint">p pause &middot; space reset &middot; &uarr;&darr; speed &middot; &larr;&rarr; charset &middot; c color &middot; q quit</div>
+  <div id="hint">esc pause &middot; space reset &middot; &uarr;&darr; speed &middot; &larr;&rarr; charset &middot; c color &middot; enter message &middot; q quit</div>
+  <form id="editor" autocomplete="off">
+    <span class="title">Message</span>
+    <input id="editor-input" maxlength="256" aria-label="Message" spellcheck="false">
+    <span class="help">Enter: show &nbsp; Esc: cancel</span>
+  </form>
   <div id="error"></div>
   <script src="neo.js"></script>
 </body>

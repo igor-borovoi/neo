@@ -35,6 +35,8 @@ Time and I/O go through `std.Io` in Zig 0.16. `src/time.zig` is a thin compat sh
 - **term.zig** - Rendering backend dispatcher, comptime-selected by target: `term_curses.zig` (Unix-like, owns the ncurses `@cImport`), `term_win.zig` (Windows: Win32 console API + VT escape sequences, no ncurses), or `term_web.zig` (wasm: cell grid + draw-op buffer). The non-curses backends share `palette.zig` (xterm-256 -> RGB with `init_color` overrides)
 - **wasm_main.zig** - WebAssembly exports (`neoInit`/`neoReset`/`neoFrame`/`neoOnKey`/...); the JS host owns the requestAnimationFrame loop and reads draw ops as (pos, codepoint, rgb|bold) u32 triples from wasm memory
 - **controls.zig** - Charset and color cycle order and names, shared by main.zig and wasm_main.zig
+- **message.zig** - `MessageLayer`: hidden big-letter mask (5x7 font, word wrap, auto scale, timing). `Cloud.getAttr` highlights rain inside letters and dims the rest; letter cells hold their character after a stream passes
+- **editor.zig** - Centered TUI box for editing the message (native only; the web page uses an HTML input)
 - **types.zig** - Enums and type definitions (Charset, Color, ColorMode, etc.)
 - **benchmark.zig** - Performance benchmarking utilities
 - **test.zig** - Test suite
@@ -85,9 +87,11 @@ The `getAttr()` function in cloud.zig:1442 controls all brightness/color calcula
 
 ## Interactive Controls
 
-- `q` or `ESC` - Quit
+- `q` - Quit (web: closes the tab if allowed, else blanks the page)
+- `ESC` - Quit (web: pause/resume)
 - `p` - Pause/Resume
-- `Space` - Reset the rain effect
+- `Space` - Restart the rain effect (also ends a pause)
+- `Enter` - Add/edit the hidden message
 - `↑` / `↓` - Increase/decrease fall speed (1-100; frame rate is uncapped and independent of speed)
 - `←` / `→` - Cycle through charsets
 - `c` - Cycle through colors

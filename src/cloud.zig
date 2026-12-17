@@ -1,6 +1,8 @@
 const std = @import("std");
 const term = @import("term.zig");
 const types = @import("types.zig");
+const message_mod = @import("message.zig");
+const MessageLayer = message_mod.MessageLayer;
 const time = @import("time.zig");
 
 pub const MIN_SPEED: f32 = 1.0;
@@ -51,7 +53,8 @@ pub const Cloud = struct {
     linger_high_ms: u16 = 3000,
     max_droplets_per_column: u8 = 2,
     default_to_ascii: bool = false,
-    message: std.ArrayList(types.MsgChr),
+    message: MessageLayer = .{},
+    last_rain_time: time.Instant = undefined,
 
     last_glitch_time: time.Instant = undefined,
     next_glitch_time: time.Instant = undefined,
@@ -139,17 +142,15 @@ pub const Cloud = struct {
             const axis_limit_i32: i32 = @as(i32, cloud.lines);
 
             // Erase the positions the tail has passed since the last frame.
-            if (self.last_drawn_tail + 1 >= 0 and self.last_drawn_tail < axis_limit_i32) {
-                var erase_pos = self.last_drawn_tail + 1;
-                const erase_end = @min(tail_int + 1, axis_limit_i32);
-                while (erase_pos < erase_end) : (erase_pos += 1) {
-                    if (erase_pos >= 0) {
-                        if (cloud.current_attr != null) {
-                            term.attrReset();
-                            cloud.current_attr = null;
-                        }
-                        term.putAscii(@intCast(erase_pos), self.bound_col, ' ');
-                    }
+            // The tail may enter the screen by more than one row at a time.
+            var erase_pos = @max(self.last_drawn_tail + 1, 0);
+            const erase_end = @min(tail_int + 1, axis_limit_i32);
+            while (erase_pos < erase_end) : (erase_pos += 1) {
+                const line: u16 = @intCast(erase_pos);
+                if (cloud.messageState(line, self.bound_col) == .letter) {
+                    cloud.message.hold(line, self.bound_col, self.char_pool_idx);
+                } else {
+                    cloud.eraseCell(line, self.bound_col);
                 }
             }
 
@@ -178,7 +179,7 @@ pub const Cloud = struct {
 
                 if (!draw_everything and !is_glitched and cl == types.CharLoc.MIDDLE and
                     pos < self.last_drawn_head and pos > self.last_drawn_tail and
-                    cloud.shading_mode != .DISTANCE_FROM_HEAD)
+                    cloud.shading_mode != .DISTANCE_FROM_HEAD and cloud.message.intensity == 0.0)
                 {
                     continue;
                 }
@@ -187,21 +188,7 @@ pub const Cloud = struct {
                 const dist_from_head = @as(u16, @intCast(head_int - pos));
                 cloud.getAttr(pos_u16, self.bound_col, char_entry.codepoint, cl, &attr, dist_from_head, self.length);
 
-                const needs_attr_change = if (cloud.current_attr) |ca|
-                    ca.color_pair != attr.color_pair or ca.is_bold != attr.is_bold
-                else
-                    true;
-
-                if (needs_attr_change) {
-                    if (cloud.color_mode != .MONO and attr.color_pair > 0) {
-                        term.attrSet(attr.is_bold, @intCast(attr.color_pair));
-                    } else if (attr.is_bold) {
-                        term.attrBoldOn();
-                    } else {
-                        term.attrReset();
-                    }
-                    cloud.current_attr = attr;
-                }
+                cloud.applyAttr(attr);
 
                 term.putEntry(pos_u16, self.bound_col, char_entry);
             }
@@ -224,7 +211,7 @@ pub const Cloud = struct {
         self.glitch_map = std.ArrayList(bool).initCapacity(allocator, 0) catch @panic("OOM");
         self.color_pair_map = std.ArrayList(c_int).initCapacity(allocator, 0) catch @panic("OOM");
         self.col_stat = std.ArrayList(types.ColumnStatus).initCapacity(allocator, 0) catch @panic("OOM");
-        self.message = std.ArrayList(types.MsgChr).initCapacity(allocator, 0) catch @panic("OOM");
+        self.message = .{};
         self.usr_colors = std.ArrayList(types.ColorContent).initCapacity(allocator, 0) catch @panic("OOM");
         self.current_attr = null;
 
@@ -295,7 +282,10 @@ pub const Cloud = struct {
     }
 
     pub fn rain(self: *Cloud) void {
-        if (self.pause) return;
+        if (self.pause) {
+            if (self.force_draw_everything) self.redraw();
+            return;
+        }
 
         const cur_time = time.Instant.now(self.io);
 
@@ -304,11 +294,16 @@ pub const Cloud = struct {
             self.updateGlitch(cur_time);
         }
 
+        self.message.advance(cur_time.since(self.last_rain_time));
+        self.last_rain_time = cur_time;
+
         self.spawnDroplets(cur_time);
 
         if (self.force_draw_everything) {
             term.clearScreen();
         }
+
+        self.drawHeldMessage();
 
         // Update and draw all active droplets
         // Use index-based iteration to allow removal during iteration
@@ -335,13 +330,68 @@ pub const Cloud = struct {
             }
         }
 
-        // Calculate and draw message
-        if (self.message.items.len > 0) {
-            self.calcMessage();
-            self.drawMessage();
-        }
-
         self.force_draw_everything = false;
+    }
+
+    /// Repaint the current state without advancing it, for changes made while paused.
+    fn redraw(self: *Cloud) void {
+        term.clearScreen();
+        self.drawHeldMessage();
+        for (self.active_droplets.items) |idx| {
+            self.droplets.items[idx].draw(self.last_rain_time, true);
+        }
+        self.force_draw_everything = false;
+    }
+
+    /// Draw the characters streams have left inside message letters, and erase
+    /// them as the message dissolves. Runs before the droplets, which draw on top.
+    fn drawHeldMessage(self: *Cloud) void {
+        if (!self.message.any_held) return;
+        var any = false;
+        for (self.message.held.items, 0..) |*held, i| {
+            if (held.* == 0) continue;
+            const line: u16 = @intCast(i / self.cols);
+            const col: u16 = @intCast(i % self.cols);
+            if (self.messageState(line, col) == .letter) {
+                self.applyAttr(self.letterAttr());
+                term.putEntry(line, col, self.getChar(line, held.* - 1));
+                any = true;
+            } else {
+                held.* = 0;
+                self.eraseCell(line, col);
+            }
+        }
+        self.message.any_held = any;
+    }
+
+    fn messageState(self: *const Cloud, line: u16, col: u16) message_mod.CellState {
+        return self.message.cellState(line, col, cellHash(line, col, 1));
+    }
+
+    fn letterAttr(self: *const Cloud) types.CharAttr {
+        return .{ .color_pair = @max(self.num_color_pairs - 1, 1), .is_bold = true };
+    }
+
+    fn eraseCell(self: *Cloud, line: u16, col: u16) void {
+        if (self.current_attr != null) {
+            term.attrReset();
+            self.current_attr = null;
+        }
+        term.putAscii(line, col, ' ');
+    }
+
+    fn applyAttr(self: *Cloud, attr: types.CharAttr) void {
+        if (self.current_attr) |ca| {
+            if (ca.color_pair == attr.color_pair and ca.is_bold == attr.is_bold) return;
+        }
+        if (self.color_mode != .MONO and attr.color_pair > 0) {
+            term.attrSet(attr.is_bold, @intCast(attr.color_pair));
+        } else if (attr.is_bold) {
+            term.attrBoldOn();
+        } else {
+            term.attrReset();
+        }
+        self.current_attr = attr;
     }
 
     /// Update time-based glitch: trigger new glitch or expire current one
@@ -445,8 +495,7 @@ pub const Cloud = struct {
         try self.buildCharacterPool();
         try self.buildGlitchPool();
 
-        // Reset message positions
-        self.resetMessage();
+        try self.message.layout(self.allocator, self.lines, self.cols);
 
         // Initialize timestamps
         const now = time.Instant.now(self.io);
@@ -454,9 +503,34 @@ pub const Cloud = struct {
         self.next_glitch_time = now;
         self.pause_time = now;
         self.last_spawn_time = now;
+        self.last_rain_time = now;
 
         // Schedule first glitch based on terminal size
         self.scheduleNextGlitch();
+    }
+
+    /// Adapt to a new screen size, keeping the streams that still fit.
+    pub fn resize(self: *Cloud) !void {
+        var kept = try std.ArrayList(Droplet).initCapacity(self.allocator, self.active_droplets.items.len);
+        defer kept.deinit(self.allocator);
+        for (self.active_droplets.items) |idx| kept.appendAssumeCapacity(self.droplets.items[idx]);
+        const message_elapsed = self.message.elapsed_ns;
+
+        try self.reset();
+
+        self.message.elapsed_ns = message_elapsed;
+        for (kept.items) |droplet| {
+            const idx = self.active_droplets.items.len;
+            if (idx >= self.droplets.items.len) break;
+            if (droplet.bound_col >= self.cols) continue;
+            self.droplets.items[idx] = droplet;
+            self.active_droplets.appendAssumeCapacity(idx);
+            const stat = &self.col_stat.items[droplet.bound_col];
+            stat.num_droplets += 1;
+            stat.can_spawn = false; // until the stream's tail has moved down
+        }
+        self.restartClock();
+        self.force_draw_everything = true;
     }
 
     /// Calculate and schedule the next glitch interval based on terminal size.
@@ -535,72 +609,18 @@ pub const Cloud = struct {
         self.updateDropletSpeeds();
     }
 
+    /// Text revealed by the rain as large highlighted letters. Call before reset().
     pub fn setMessage(self: *Cloud, message: []const u8) !void {
-        self.message.clearRetainingCapacity();
-        for (message) |char| {
-            try self.message.append(self.allocator, types.MsgChr.init(@as(u8, char)));
-        }
+        try self.message.setText(self.allocator, message);
     }
 
-    fn resetMessage(self: *Cloud) void {
-        const first_col = self.cols / 4;
-        const last_col = 3 * self.cols / 4;
-        const chars_per_col = last_col - first_col + 1;
-        const msg_lines = @as(u16, @intCast((self.message.items.len + chars_per_col - 1) / chars_per_col));
-        const first_line = self.lines / 2 - msg_lines / 2;
-
-        var chars_remaining = self.message.items.len;
-        var line = first_line;
-        var col = first_col;
-
-        if (chars_remaining < chars_per_col) {
-            col += (chars_per_col - @as(u16, @intCast(chars_remaining))) / 2;
-        }
-
-        for (self.message.items) |*msg_char| {
-            msg_char.draw = false;
-            if (line < self.lines) {
-                msg_char.line = line;
-                msg_char.col = col;
-                col += 1;
-                if (col > last_col) {
-                    col = first_col;
-                    line += 1;
-                }
-            } else {
-                msg_char.line = 0xFFFF;
-                msg_char.col = 0xFFFF;
-            }
-            if (chars_remaining > 0) {
-                chars_remaining -= 1;
-            }
-        }
-    }
-
-    fn calcMessage(self: *Cloud) void {
-        for (self.message.items) |*msg_char| {
-            if (msg_char.line == 0xFFFF or msg_char.col == 0xFFFF) {
-                break;
-            }
-
-            msg_char.draw = term.isCellEmpty(msg_char.line, msg_char.col);
-        }
-    }
-
-    fn drawMessage(self: *Cloud) void {
-        for (self.message.items) |msg_char| {
-            if (!msg_char.draw) continue;
-
-            const bold = self.bold_mode != .OFF;
-            if (self.color_mode != .MONO) {
-                term.attrSet(bold, @intCast(self.num_color_pairs));
-            } else if (bold) {
-                term.attrBoldOn();
-            }
-
-            term.putAscii(msg_char.line, msg_char.col, msg_char.val);
-            term.attrReset();
-        }
+    /// Replace the message while it is raining and reveal it right away.
+    /// Empty text removes it.
+    pub fn showMessage(self: *Cloud, message: []const u8) !void {
+        try self.setMessage(message);
+        try self.message.layout(self.allocator, self.lines, self.cols);
+        self.message.startNow();
+        self.force_draw_everything = true;
     }
 
     fn buildCharacterPool(self: *Cloud) !void {
@@ -1509,6 +1529,21 @@ pub const Cloud = struct {
         } else if (self.bold_mode == .ALL) {
             attr.is_bold = true;
         }
+
+        switch (self.messageState(line, col)) {
+            .normal => {},
+            .letter => if (ct != .HEAD) {
+                attr.* = self.letterAttr();
+            },
+            // Calm the rest of the rain so the letters stand out
+            .backdrop => {
+                attr.is_bold = false;
+                attr.color_pair = if (ct == .HEAD)
+                    @max(@divTrunc(self.num_color_pairs, 3), 1)
+                else
+                    1 + @divTrunc(@max(attr.color_pair - 1, 0), 6);
+            },
+        }
     }
 
     pub fn isGlitched(self: *const Cloud, line: u16, col: u16) bool {
@@ -1538,15 +1573,20 @@ pub const Cloud = struct {
         }
     }
 
+    /// Continue from now, so time spent stopped doesn't make the rain jump ahead.
+    pub fn restartClock(self: *Cloud) void {
+        const now = time.Instant.now(self.io);
+        self.last_spawn_time = now;
+        self.last_rain_time = now;
+        for (self.active_droplets.items) |idx| self.droplets.items[idx].last_time = now;
+    }
+
     pub fn togglePause(self: *Cloud) void {
         self.pause = !self.pause;
         if (self.pause) {
             self.pause_time = time.Instant.now(self.io);
         } else {
-            const now = time.Instant.now(self.io);
-            const elapsed = now.since(self.pause_time);
-            _ = elapsed; // For now, just reset spawn time
-            self.last_spawn_time = now;
+            self.restartClock();
         }
     }
 };

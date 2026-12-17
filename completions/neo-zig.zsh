@@ -55,7 +55,7 @@ _neo-zig() {
         '(-S --speed)'{-S,--speed}'=[set scroll speed, 1-100 (default: 20)]:speed' \
         '(-c --color)'{-c,--color}'=[set color]:color:->color' \
         '--colormode=[set color mode]:mode:->colormode' \
-        '(-m --message)'{-m,--message}'=[display a message]:message text' \
+        '(-m --message)'{-m,--message}'=[reveal a message in the rain]:message text' \
         '(-a --async)'{-a,--async}'[asynchronous scroll speed]' \
         '--charset=[character set]:charset:->charset' \
         '--no-glitch[disable glitch animation]' \

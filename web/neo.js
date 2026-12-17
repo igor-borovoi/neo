@@ -25,13 +25,28 @@ const canvas = document.getElementById("screen");
 const ctx = canvas.getContext("2d");
 const notification = document.getElementById("notification");
 const hint = document.getElementById("hint");
+const editor = document.getElementById("editor");
+const editorInput = document.getElementById("editor-input");
 
 let wasm = null;
+// Cell size in whole device pixels, so neighboring cells never share a pixel
 let cellW = 0;
 let cellH = 0;
+let fontPx = FONT_PX;
 let cols = 0;
 let lines = 0;
 let notifyTimer = 0;
+
+// Glyphs are drawn once into cell-sized atlas tiles and copied from there. Tiles
+// clip glyphs wider than a cell (common with fallback fonts), which would
+// otherwise leave slivers in neighboring cells that are never erased.
+const ATLAS_COLS = 64;
+const ATLAS_ROWS = 64;
+const atlas = document.createElement("canvas");
+const atlasCtx = atlas.getContext("2d");
+const tiles = new Map();
+let message = "";
+let exited = false;
 
 async function main() {
   let instance;
@@ -47,10 +62,6 @@ async function main() {
   }
   wasm = instance.exports;
 
-  ctx.font = FONT_PX + "px " + FONT;
-  cellW = Math.ceil(Math.max(ctx.measureText("M").width, ctx.measureText("ｱ").width));
-  cellH = Math.round(FONT_PX * 1.2);
-
   const params = new URLSearchParams(location.search);
   const colorId = COLOR_IDS[params.get("color")] ?? COLOR_IDS.green;
   const charsetId = CHARSET_IDS[params.get("charset")] ?? CHARSET_IDS.mix;
@@ -65,10 +76,17 @@ async function main() {
   }
 
   wasm.neoInit(seed[0], seed[1], colorId, charsetId, speed);
+  if (params.has("message")) {
+    message = params.get("message");
+    wasm.neoSetMessage(writeMessage(message));
+  }
   resize();
 
   window.addEventListener("resize", resize);
   window.addEventListener("keydown", onKey);
+  editor.addEventListener("submit", (e) => { e.preventDefault(); closeEditor(true); });
+  editorInput.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEditor(false); });
+  editorInput.addEventListener("blur", () => closeEditor(false));
   setTimeout(() => { hint.style.opacity = "0"; }, 6000);
   watchForChanges();
   requestAnimationFrame(loop);
@@ -98,16 +116,20 @@ function resize() {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.floor(innerWidth * dpr);
   canvas.height = Math.floor(innerHeight * dpr);
-  canvas.style.width = innerWidth + "px";
-  canvas.style.height = innerHeight + "px";
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  cols = Math.max(8, Math.floor(innerWidth / cellW));
-  lines = Math.max(4, Math.floor(innerHeight / cellH));
+  canvas.style.width = canvas.width / dpr + "px";
+  canvas.style.height = canvas.height / dpr + "px";
+  fontPx = FONT_PX * dpr;
+  ctx.font = fontPx + "px " + FONT;
+  cellW = Math.ceil(Math.max(ctx.measureText("M").width, ctx.measureText("ｱ").width));
+  cellH = Math.round(fontPx * 1.2);
+  atlas.width = ATLAS_COLS * cellW;
+  atlas.height = ATLAS_ROWS * cellH;
+  tiles.clear();
+  cols = Math.max(8, Math.floor(canvas.width / cellW));
+  lines = Math.max(4, Math.floor(canvas.height / cellH));
   wasm.neoReset(lines, cols, performance.now());
   ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, innerWidth, innerHeight);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 function loop(now) {
@@ -115,12 +137,12 @@ function loop(now) {
   const words = wasm.neoFrame(now);
   if (wasm.neoClearRequested()) {
     ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   if (words === 0) return;
 
   const ops = new Uint32Array(wasm.memory.buffer, wasm.neoOpsPtr(), words);
-  let curFont = "";
+  ctx.fillStyle = "#000";
   for (let i = 0; i < words; i += 3) {
     const y = ops[i] >>> 16;
     const x = ops[i] & 0xFFFF;
@@ -129,22 +151,80 @@ function loop(now) {
     const px = x * cellW;
     const py = y * cellH;
 
-    ctx.fillStyle = "#000";
-    ctx.fillRect(px, py, cellW, cellH);
-    if (cp === 32 || cp === 0) continue;
-
-    const font = (style & 1 ? "bold " : "") + FONT_PX + "px " + FONT;
-    if (font !== curFont) {
-      ctx.font = font;
-      curFont = font;
+    if (cp === 32 || cp === 0) {
+      ctx.fillRect(px, py, cellW, cellH);
+      continue;
     }
-    ctx.fillStyle = "#" + ((style >>> 8) & 0xFFFFFF).toString(16).padStart(6, "0");
-    ctx.fillText(String.fromCodePoint(cp), px + cellW / 2, py + cellH / 2);
+    const tile = glyphTile(cp, style);
+    ctx.drawImage(atlas, tile.x, tile.y, cellW, cellH, px, py, cellW, cellH);
   }
 }
 
+function glyphTile(cp, style) {
+  const key = style * 0x200000 + cp; // code points need 21 bits
+  let tile = tiles.get(key);
+  if (tile) return tile;
+
+  if (tiles.size >= ATLAS_COLS * ATLAS_ROWS) tiles.clear();
+  const n = tiles.size;
+  tile = { x: (n % ATLAS_COLS) * cellW, y: Math.floor(n / ATLAS_COLS) * cellH };
+  tiles.set(key, tile);
+
+  atlasCtx.save();
+  atlasCtx.beginPath();
+  atlasCtx.rect(tile.x, tile.y, cellW, cellH);
+  atlasCtx.clip();
+  atlasCtx.fillStyle = "#000";
+  atlasCtx.fillRect(tile.x, tile.y, cellW, cellH);
+  atlasCtx.font = (style & 1 ? "bold " : "") + fontPx + "px " + FONT;
+  atlasCtx.textAlign = "center";
+  atlasCtx.textBaseline = "middle";
+  atlasCtx.fillStyle = "#" + ((style >>> 8) & 0xFFFFFF).toString(16).padStart(6, "0");
+  atlasCtx.fillText(String.fromCodePoint(cp), tile.x + cellW / 2, tile.y + cellH / 2);
+  atlasCtx.restore();
+  return tile;
+}
+
+// Copies text into wasm memory and returns its length in bytes
+function writeMessage(text) {
+  const buf = new Uint8Array(wasm.memory.buffer, wasm.neoMessageBuf(), wasm.neoMessageBufLen());
+  return new TextEncoder().encodeInto(text, buf).written;
+}
+
+function openEditor() {
+  editorInput.value = message;
+  editor.style.display = "block";
+  editorInput.focus();
+  editorInput.select();
+}
+
+function closeEditor(save) {
+  if (editor.style.display !== "block") return;
+  editor.style.display = "none"; // before blur, whose handler calls this again
+  editorInput.blur();
+  if (!save) return;
+  message = editorInput.value;
+  wasm.neoShowMessage(writeMessage(message), performance.now());
+  hideNotification();
+}
+
+function exit() {
+  exited = true;
+  window.close(); // browsers may refuse, so leave a blank page as well
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  notify(" Exited - press Space to start again ", 0);
+}
+
 function onKey(e) {
+  if (editor.style.display === "block") return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (exited && e.key !== " ") return;
+  if (e.key === "Enter") {
+    e.preventDefault(); // or the same key press would submit the form
+    openEditor();
+    return;
+  }
   let code = null;
   switch (e.key) {
     case "ArrowUp": code = KEY.UP; break;
@@ -159,10 +239,14 @@ function onKey(e) {
 
   const result = wasm.neoOnKey(code, performance.now());
   switch (result) {
-    case 2: hideNotification(); break;
+    case 1:
+      if (wasm.neoPaused()) notify(" Paused - press Esc to resume ", 0);
+      else hideNotification();
+      break;
+    case 2: exited = false; hideNotification(); break;
     case 3: notify(" Speed: " + Math.round(wasm.neoSpeed()) + " "); break;
     case 4: notify(" Charset: " + wasmString(wasm.neoCharsetNamePtr(), wasm.neoCharsetNameLen()) + " "); break;
-    case 5: notify(" Stopped - press Space to restart ", 0); break;
+    case 5: exit(); break;
     case 6: notify(" Color: " + wasmString(wasm.neoColorNamePtr(), wasm.neoColorNameLen()) + " "); break;
   }
   if (result !== 0) e.preventDefault();

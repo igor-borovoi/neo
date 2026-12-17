@@ -99,20 +99,6 @@ pub const ColumnStatus = struct {
     can_spawn: bool = true,
 };
 
-pub const MsgChr = struct {
-    line: u16 = 0,
-    col: u16 = 0,
-    val: u8 = 0,
-    draw: bool = false,
-
-    pub fn init(val: u8) MsgChr {
-        return .{
-            .val = val,
-            .draw = false,
-        };
-    }
-};
-
 pub const Key = union(enum) {
     none,
     up,
