@@ -141,6 +141,8 @@ For `task dev`, quitting the app (`q`) also stops the watcher, and `Ctrl+C` work
 
 The web server port defaults to 8000; override with `task web:dev PORT=9000` (works for `web` and `serve` too).
 
+Both watch modes also run natively on Windows, from PowerShell or cmd, with the same hotkeys. There they use PowerShell scripts (`scripts/dev.ps1`, `scripts/web-dev-keys.ps1`) in place of the bash ones, so they need only Zig and Task, not WSL or Git Bash.
+
 ## Running in the Browser (WebAssembly)
 
 The same Zig simulation compiles to `wasm32-freestanding` and runs in any modern browser, rendered onto a canvas. One command builds and serves it:
