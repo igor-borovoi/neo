@@ -32,5 +32,4 @@ pub const endTerm = backend.endTerm;
 pub const wantsAscii = backend.wantsAscii;
 pub const getKey = backend.getKey;
 pub const refresh = backend.refresh;
-pub const clearLine = backend.clearLine;
 pub const printOverlay = backend.printOverlay;

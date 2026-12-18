@@ -560,7 +560,7 @@ pub fn main(init: std.process.Init) !void {
     // Main loop
     var notification = NotificationState{};
     var editor = Editor{ .ascii_borders = use_ascii };
-    var notification_was_active = false;
+    var notice_width: usize = 0; // cells of row 0 the notification covers
     var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
 
@@ -593,13 +593,14 @@ pub fn main(init: std.process.Init) !void {
 
         // Notification overlay (takes precedence over benchmark)
         const notification_active = notification.isActive(cur_time);
+        // The notice covers only its own cells, the rain keeps running beside
+        // it. Once it gets shorter or goes away, the next frame redraws the
+        // rain it was hiding.
+        const new_notice_width = if (notification_active) notification.getMessage().len else 0;
+        if (new_notice_width < notice_width) cloud.force_draw_everything = true;
+        notice_width = new_notice_width;
         if (notification_active) {
-            term.clearLine(0);
             term.printOverlay(0, 0, notification.getMessage());
-            notification_was_active = true;
-        } else if (notification_was_active) {
-            term.clearLine(0);
-            notification_was_active = false;
         } else if (benchmark_mode) {
             // Benchmark overlay
             const frame_start = time.Instant.now(init.io);

@@ -76,9 +76,36 @@ var saved_out_mode: DWORD = 0;
 var saved_cp: UINT = 0;
 var term_active = false;
 
+/// How a cell is drawn. All zeroes is the terminal default (SGR 0).
+const Attr = packed struct(u32) {
+    color: u24 = 0, // RGB for .rgb, the SGR code for .theme
+    kind: enum(u2) { default, rgb, theme } = .default,
+    bold: bool = false,
+    reverse: bool = false,
+    _pad: u4 = 0,
+};
+
+const Cell = struct {
+    cp: u21 = ' ',
+    attr: Attr = .{},
+
+    fn eql(a: Cell, b: Cell) bool {
+        return a.cp == b.cp and @as(u32, @bitCast(a.attr)) == @as(u32, @bitCast(b.attr));
+    }
+};
+
+// Drawing goes to `back`; refresh() sends only the cells that differ from
+// `front` (what the terminal shows). The terminal repaints on its own clock,
+// in the middle of a frame's output too, so a cell that the rain draws and an
+// overlay then covers must never reach it: it would flicker through.
 var grid_lines: u16 = 24;
 var grid_cols: u16 = 80;
-var cells: []u21 = &.{};
+var back: []Cell = &.{};
+var front: []Cell = &.{};
+var full_repaint = false; // the screen content is unknown: clear it, redraw all
+
+var cur_attr: Attr = .{}; // applied to the cells drawn next
+var sent_attr: ?Attr = null; // SGR state of the terminal, null if unknown
 
 var buf: std.ArrayList(u8) = .empty;
 
@@ -112,15 +139,43 @@ fn refreshSize() void {
     if (h_out == null or GetConsoleScreenBufferInfo(h_out, &info) == 0) return;
     const new_cols: u16 = @intCast(@max(1, info.srWindow.Right - info.srWindow.Left + 1));
     const new_lines: u16 = @intCast(@max(1, info.srWindow.Bottom - info.srWindow.Top + 1));
-    if (new_lines == grid_lines and new_cols == grid_cols and cells.len > 0) return;
+    if (new_lines == grid_lines and new_cols == grid_cols and back.len > 0) return;
     grid_lines = new_lines;
     grid_cols = new_cols;
     const size = @as(usize, grid_lines) * @as(usize, grid_cols);
-    if (cells.len != size) {
-        gpa.free(cells);
-        cells = gpa.alloc(u21, size) catch @panic("OOM");
+    if (back.len != size) {
+        gpa.free(back);
+        gpa.free(front);
+        back = gpa.alloc(Cell, size) catch @panic("OOM");
+        front = gpa.alloc(Cell, size) catch @panic("OOM");
     }
-    @memset(cells, ' ');
+    @memset(back, .{});
+    full_repaint = true; // a resize leaves the old content reflowed on screen
+}
+
+fn setCell(y: u16, x: u16, cp: u21, attr: Attr) void {
+    if (y >= grid_lines or x >= grid_cols) return;
+    const i = @as(usize, y) * grid_cols + x;
+    if (i >= back.len) return;
+    // A blank looks the same in any color, so keep one form of it
+    const blank = (cp == ' ' or cp == 0) and !attr.reverse;
+    back[i] = if (blank) .{} else .{ .cp = cp, .attr = attr };
+}
+
+fn sendAttr(attr: Attr) void {
+    if (sent_attr) |sent| {
+        if (@as(u32, @bitCast(sent)) == @as(u32, @bitCast(attr))) return;
+    }
+    sent_attr = attr;
+    out(csi ++ "0");
+    if (attr.bold) out(";1");
+    if (attr.reverse) out(";7");
+    switch (attr.kind) {
+        .default => {},
+        .rgb => outFmt(";38;2;{d};{d};{d}", .{ (attr.color >> 16) & 0xFF, (attr.color >> 8) & 0xFF, attr.color & 0xFF }),
+        .theme => outFmt(";{d}", .{attr.color}),
+    }
+    out("m");
 }
 
 pub fn initTerm(usr_color_mode: types.ColorMode) types.ColorMode {
@@ -197,6 +252,30 @@ pub fn getKey() types.Key {
 }
 
 pub fn refresh() void {
+    // Synchronized output: terminals that know it show the frame all at once
+    out(csi ++ "?2026h");
+    if (full_repaint) {
+        full_repaint = false;
+        sendAttr(.{});
+        out(csi ++ "2J");
+        @memset(front, .{});
+    }
+    // Where the terminal's cursor is, if the next cell can go there unmoved
+    var cursor: ?usize = null;
+    for (back, front, 0..) |cell, *shown, i| {
+        if (cell.eql(shown.*)) continue;
+        shown.* = cell;
+        const x = i % grid_cols;
+        if (cursor != i) moveTo(@intCast(i / grid_cols), @intCast(x));
+        sendAttr(cell.attr);
+        var utf8: [4]u8 = undefined;
+        const len = std.unicode.utf8Encode(cell.cp, &utf8) catch 0;
+        out(utf8[0..len]);
+        // Only ASCII is sure to be one column wide, and the last column leaves
+        // the cursor in place
+        cursor = if (len == 1 and x + 1 < grid_cols) i + 1 else null;
+    }
+    out(csi ++ "?2026l");
     flushBuf();
 }
 
@@ -211,66 +290,53 @@ pub fn cols() u16 {
 }
 
 pub fn clearScreen() void {
-    if (cells.len > 0) @memset(cells, ' ');
-    out(csi ++ "2J");
-}
-
-pub fn clearLine(y: u16) void {
-    moveTo(y, 0);
-    out(csi ++ "2K");
-    if (y < grid_lines and cells.len > 0) {
-        @memset(cells[@as(usize, y) * grid_cols ..][0..grid_cols], ' ');
-    }
+    // No full repaint: refresh() sends just the cells that end up different
+    @memset(back, .{});
 }
 
 pub fn printOverlay(y: u16, x: u16, text: []const u8) void {
-    moveTo(y, x);
-    out(csi ++ "0;1;7m");
-    out(text);
-    out(csi ++ "0m");
+    const attr: Attr = .{ .bold = true, .reverse = true };
+    var col: usize = x;
+    var it = std.unicode.Utf8View.initUnchecked(text).iterator();
+    while (it.nextCodepoint()) |cp| : (col += 1) {
+        if (col >= grid_cols) break;
+        setCell(y, @intCast(col), cp, attr);
+    }
+    cur_attr = .{};
 }
 
 pub fn attrSet(bold: bool, pair: i16) void {
     if (pair >= 0) {
         if (pair_theme_sgr[@intCast(pair)]) |sgr| {
-            outFmt(csi ++ "0{s};{d}m", .{ if (bold) ";1" else "", sgr });
+            cur_attr = .{ .kind = .theme, .color = sgr, .bold = bold };
             return;
         }
     }
     const rgb = if (pair >= 0) pair_rgb[@intCast(pair)] else default_fg;
-    outFmt(csi ++ "0{s};38;2;{d};{d};{d}m", .{
-        if (bold) ";1" else "",
-        (rgb >> 16) & 0xFF,
-        (rgb >> 8) & 0xFF,
-        rgb & 0xFF,
-    });
+    cur_attr = .{ .kind = .rgb, .color = @intCast(rgb & 0xFFFFFF), .bold = bold };
 }
 
 pub fn attrBoldOn() void {
-    out(csi ++ "1m");
+    cur_attr.bold = true;
 }
 
 pub fn attrReset() void {
-    out(csi ++ "0m");
+    cur_attr = .{};
 }
 
 pub fn putEntry(y: u16, x: u16, entry: *const types.CharEntry) void {
-    if (y >= grid_lines or x >= grid_cols) return;
-    cells[@as(usize, y) * grid_cols + x] = entry.codepoint;
-    moveTo(y, x);
-    out(entry.utf8[0..entry.utf8_len]);
+    setCell(y, x, entry.codepoint, cur_attr);
 }
 
 pub fn putAscii(y: u16, x: u16, ch: u8) void {
-    if (y >= grid_lines or x >= grid_cols) return;
-    cells[@as(usize, y) * grid_cols + x] = ch;
-    moveTo(y, x);
-    buf.append(gpa, ch) catch {};
+    setCell(y, x, ch, cur_attr);
 }
 
 pub fn isCellEmpty(y: u16, x: u16) bool {
     if (y >= grid_lines or x >= grid_cols) return true;
-    const cp = cells[@as(usize, y) * grid_cols + x];
+    const i = @as(usize, y) * grid_cols + x;
+    if (i >= back.len) return true;
+    const cp = back[i].cp;
     return cp == 0 or cp == ' ';
 }
 

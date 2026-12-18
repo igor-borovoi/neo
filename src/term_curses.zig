@@ -87,11 +87,6 @@ pub fn refresh() void {
     _ = c.refresh();
 }
 
-pub fn clearLine(y: u16) void {
-    _ = c.move(@intCast(y), 0);
-    _ = c.clrtoeol();
-}
-
 pub fn printOverlay(y: u16, x: u16, text: []const u8) void {
     _ = c.attr_set(c.A_BOLD | c.A_REVERSE, 0, null);
     _ = c.mvaddnstr(@intCast(y), @intCast(x), text.ptr, @intCast(text.len));
