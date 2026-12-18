@@ -89,9 +89,10 @@ The `getAttr()` function in cloud.zig:1442 controls all brightness/color calcula
 ## Interactive Controls
 
 - `q` - Quit (web: closes the tab if allowed, else blanks the page)
-- `ESC` - Pause/Resume, same as `p`
+- `ESC` - Quit, same as `q`
+- `Space` - Pause/Resume, same as `p`
 - `p` - Pause/Resume
-- `Space` - Restart as launched: restores speed, color, charset and message (`Cloud.restart`), ends a pause
+- `r` - Restart as launched: restores speed, color, charset and message (`Cloud.restart`), ends a pause
 - `Enter` - Add/edit the hidden message
 - `↑` / `↓` - Increase/decrease fall speed (1-100; frame rate is uncapped and independent of speed)
 - `←` / `→` - Cycle through charsets

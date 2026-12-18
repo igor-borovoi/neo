@@ -75,19 +75,19 @@ export fn neoFrame(now_ms: f64) u32 {
 export fn neoOnKey(code: u32, now_ms: f64) u32 {
     setClock(now_ms);
     const result: KeyResult = switch (code) {
-        ' ' => blk: {
+        'r' => blk: {
             cloud.restart() catch break :blk .none;
             color = cloud.color;
             color_name = controls.colorName(color);
             charset_name = controls.charsetName(cloud.charset);
             break :blk .reset;
         },
-        'q' => blk: {
+        'q', 27 => blk: {
             cloud.raining = false;
             cloud.pause = false;
             break :blk .quit;
         },
-        'p', 27 => blk: {
+        'p', ' ' => blk: {
             cloud.togglePause();
             break :blk .pause;
         },

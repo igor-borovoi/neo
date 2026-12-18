@@ -252,9 +252,10 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ### Controls
 
 - `q` - Quit
-- `ESC` - Pause/resume, same as `p`
+- `ESC` - Quit, same as `q`
+- `Space` - Pause/Resume, same as `p`
 - `p` - Pause/Resume
-- `Space` - Restart with the original settings (speed, colors, charset and message)
+- `r` - Restart with the original settings (speed, colors, charset and message)
 - `Enter` - Add or edit the message (`Enter` shows it, `Esc` cancels, empty text removes it)
 - `↑` / `↓` - Increase/decrease speed
 - `←` / `→` - Cycle through charsets

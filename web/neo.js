@@ -89,7 +89,11 @@ async function main() {
   window.addEventListener("resize", resize);
   window.addEventListener("keydown", onKey);
   editor.addEventListener("submit", (e) => { e.preventDefault(); closeEditor(true); });
-  editorInput.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEditor(false); });
+  editorInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation(); // or the same key press would reach onKey and quit
+    closeEditor(false);
+  });
   editorInput.addEventListener("blur", () => closeEditor(false));
   setTimeout(() => { hint.style.opacity = "0"; }, 6000);
   watchForChanges();
@@ -223,13 +227,13 @@ function exit() {
   window.close(); // browsers may refuse, so leave a blank page as well
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  notify(" Exited - press Space to start again ", 0);
+  notify(" Exited - press R to start again ", 0);
 }
 
 function onKey(e) {
   if (editor.style.display === "block") return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (exited && e.key !== " ") return;
+  if (exited && e.key !== "r") return;
   if (e.key === "Enter") {
     e.preventDefault(); // or the same key press would submit the form
     openEditor();
@@ -250,7 +254,7 @@ function onKey(e) {
   const result = wasm.neoOnKey(code, performance.now());
   switch (result) {
     case 1:
-      if (wasm.neoPaused()) notify(" Paused - press Esc to resume ", 0);
+      if (wasm.neoPaused()) notify(" Paused - press Space to resume ", 0);
       else hideNotification();
       break;
     case 2: // restarted with the settings from the URL

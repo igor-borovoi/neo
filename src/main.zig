@@ -12,7 +12,7 @@ const charsetName = controls.charsetName;
 const cycleCharsetForward = controls.cycleCharsetForward;
 const cycleCharsetBackward = controls.cycleCharsetBackward;
 
-const PAUSE_NOTICE = " Paused - press Esc to resume ";
+const PAUSE_NOTICE = " Paused - press Space to resume ";
 /// Long enough to stay up for as long as anyone leaves it paused
 const PAUSE_NOTICE_SECONDS = 365 * 24 * 60 * 60;
 
@@ -220,9 +220,8 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
             notification.setMessage(msg, 5, now);
         },
         .char => |ch| switch (ch) {
-            ' ' => restartCloud(cloud),
-            // Esc pauses, as it does in the browser; `q` quits
-            'p', 27 => cloud.togglePause(),
+            'r' => restartCloud(cloud),
+            'p', ' ' => cloud.togglePause(),
             '\r', '\n' => editor.open(cloud.message.template.items),
             'c', 'C' => {
                 const next = if (ch == 'c') controls.cycleColorForward(cloud.color) else controls.cycleColorBackward(cloud.color);
@@ -232,8 +231,8 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
                 const msg = std.fmt.bufPrint(&buf, " Color: {s} ", .{controls.colorName(cloud.color)}) catch return true;
                 notification.setMessage(msg, 5, now);
             },
-            // 3 is Ctrl+C delivered as a raw key on Windows
-            'q', 3 => cloud.raining = false,
+            // 27 is Esc; 3 is Ctrl+C delivered as a raw key on Windows
+            'q', 27, 3 => cloud.raining = false,
             else => {},
         },
     }
