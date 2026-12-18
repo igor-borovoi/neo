@@ -14,7 +14,11 @@ tasks:
     desc: Run the native app, rebuilding and restarting it on source changes
     interactive: true
     cmds:
-      - bash scripts/dev.sh {{.CLI_ARGS}}
+      - cmd: bash scripts/dev.sh {{.CLI_ARGS}}
+        platforms: [linux, darwin, freebsd, openbsd, netbsd]
+      # On Windows `bash` is usually the WSL launcher, which cannot run the Windows zig
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 {{.CLI_ARGS}}
+        platforms: [windows]
 
   web:dev:
     desc: Serve the wasm version and rebuild on source changes (browser auto-reloads)
@@ -45,7 +49,10 @@ tasks:
   web:dev:keys:
     internal: true
     cmds:
-      - bash scripts/web-dev-keys.sh "http://localhost:{{.PORT}}" 2>/dev/null
+      - cmd: bash scripts/web-dev-keys.sh "http://localhost:{{.PORT}}" 2>/dev/null
+        platforms: [linux, darwin, freebsd, openbsd, netbsd]
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/web-dev-keys.ps1 "http://localhost:{{.PORT}}"
+        platforms: [windows]
 
   web:dev:rebuild:
     sources:
