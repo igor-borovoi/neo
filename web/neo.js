@@ -49,7 +49,6 @@ const atlasCtx = atlas.getContext("2d");
 const tiles = new Map();
 let message = "";
 let startupMessage = "";
-let exited = false;
 
 async function main() {
   let instance;
@@ -91,7 +90,7 @@ async function main() {
   editor.addEventListener("submit", (e) => { e.preventDefault(); closeEditor(true); });
   editorInput.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    e.stopPropagation(); // or the same key press would reach onKey and quit
+    e.stopPropagation(); // or the same key press would reach onKey and pause
     closeEditor(false);
   });
   editorInput.addEventListener("blur", () => closeEditor(false));
@@ -222,18 +221,9 @@ function closeEditor(save) {
   hideNotification();
 }
 
-function exit() {
-  exited = true;
-  window.close(); // browsers may refuse, so leave a blank page as well
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  notify(" Exited - press R to start again ", 0);
-}
-
 function onKey(e) {
   if (editor.style.display === "block") return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (exited && e.key !== "r") return;
   if (e.key === "Enter") {
     e.preventDefault(); // or the same key press would submit the form
     openEditor();
@@ -258,14 +248,12 @@ function onKey(e) {
       else hideNotification();
       break;
     case 2: // restarted with the settings from the URL
-      exited = false;
       message = startupMessage;
       hideNotification();
       break;
     case 3: notify(" Speed: " + Math.round(wasm.neoSpeed()) + " "); break;
     case 4: notify(" Charset: " + wasmString(wasm.neoCharsetNamePtr(), wasm.neoCharsetNameLen()) + " "); break;
-    case 5: exit(); break;
-    case 6: notify(" Color: " + wasmString(wasm.neoColorNamePtr(), wasm.neoColorNameLen()) + " "); break;
+    case 5: notify(" Color: " + wasmString(wasm.neoColorNamePtr(), wasm.neoColorNameLen()) + " "); break;
   }
   if (result !== 0) e.preventDefault();
 }

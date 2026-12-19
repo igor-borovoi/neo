@@ -13,7 +13,7 @@ pub const KEY_DOWN: u32 = 0x102;
 pub const KEY_RIGHT: u32 = 0x103;
 pub const KEY_LEFT: u32 = 0x104;
 
-const KeyResult = enum(u32) { none, pause, reset, speed, charset, quit, color };
+const KeyResult = enum(u32) { none, pause, reset, speed, charset, color };
 
 var cloud: cloud_mod.Cloud = undefined;
 var color: types.Color = .GREEN;
@@ -82,12 +82,8 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
             charset_name = controls.charsetName(cloud.charset);
             break :blk .reset;
         },
-        'q', 27 => blk: {
-            cloud.raining = false;
-            cloud.pause = false;
-            break :blk .quit;
-        },
-        'p', ' ' => blk: {
+        // A page cannot quit, so `q` and Esc pause too
+        'p', ' ', 'q', 27 => blk: {
             cloud.togglePause();
             break :blk .pause;
         },

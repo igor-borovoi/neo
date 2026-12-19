@@ -251,8 +251,8 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 
 ### Controls
 
-- `q` - Quit
-- `ESC` - Quit, same as `q`
+- `q` - Quit (in the browser it pauses instead)
+- `ESC` - Same as `q`
 - `Space` - Pause/Resume, same as `p`
 - `p` - Pause/Resume
 - `r` - Restart with the original settings (speed, colors, charset and message)
