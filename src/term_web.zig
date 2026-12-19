@@ -150,6 +150,13 @@ pub fn initColor(idx: i16, r: i16, g: i16, b: i16) void {
     color_overrides[@intCast(idx)] = (scale(r) << 16) | (scale(g) << 8) | scale(b);
 }
 
+var hud_pair: i16 = -1;
+
 pub fn setBackgroundPair(pair: i16) void {
-    _ = pair;
+    hud_pair = pair;
+}
+
+/// Color of the page's notices and message box, which are HTML.
+pub fn hudRgb() u32 {
+    return if (hud_pair >= 0) pair_rgb[@intCast(hud_pair)] else default_fg;
 }

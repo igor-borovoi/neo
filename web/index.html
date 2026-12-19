@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>neo</title>
   <style>
+    :root { --hud: #00af00; }
     html, body {
       margin: 0;
       padding: 0;
@@ -21,7 +22,7 @@
       left: 0;
       padding: 2px 8px;
       font: bold 16px Menlo, Monaco, Consolas, monospace;
-      background: #d0d0d0;
+      background: var(--hud);
       color: #000;
       display: none;
       white-space: pre;
@@ -31,7 +32,7 @@
       right: 12px;
       bottom: 10px;
       font: 13px Menlo, Monaco, Consolas, monospace;
-      color: #3a3;
+      color: var(--hud);
       opacity: 0.8;
       transition: opacity 2s;
       pointer-events: none;
@@ -45,9 +46,9 @@
       width: min(620px, 94vw);
       margin: 0;
       padding: 12px 14px;
-      border: 1px solid #5f5;
+      border: 1px solid var(--hud);
       background: #000;
-      color: #5f5;
+      color: var(--hud);
       font: 16px Menlo, Monaco, Consolas, monospace;
       display: none;
     }
@@ -67,9 +68,9 @@
       border: 0;
       outline: 0;
       background: transparent;
-      color: #dfd;
+      color: var(--hud);
       font: inherit;
-      caret-color: #5f5;
+      caret-color: var(--hud);
     }
     #error {
       position: fixed;

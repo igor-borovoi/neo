@@ -135,8 +135,15 @@ function resize() {
   cols = Math.max(8, Math.floor(canvas.width / cellW));
   lines = Math.max(4, Math.floor(canvas.height / cellH));
   wasm.neoReset(lines, cols, performance.now());
+  syncHudColor();
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+// The notices and the message box are HTML, colored to match the rain
+function syncHudColor() {
+  const hex = wasm.neoHudColor().toString(16).padStart(6, "0");
+  document.documentElement.style.setProperty("--hud", "#" + hex);
 }
 
 function syncLocalTime() {
@@ -255,7 +262,9 @@ function onKey(e) {
     case 4: notify(" Charset: " + wasmString(wasm.neoCharsetNamePtr(), wasm.neoCharsetNameLen()) + " "); break;
     case 5: notify(" Color: " + wasmString(wasm.neoColorNamePtr(), wasm.neoColorNameLen()) + " "); break;
   }
-  if (result !== 0) e.preventDefault();
+  if (result === 0) return;
+  e.preventDefault();
+  syncHudColor();
 }
 
 function wasmString(ptr, len) {

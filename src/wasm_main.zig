@@ -141,6 +141,11 @@ export fn neoCharsetNameLen() u32 {
     return @intCast(charset_name.len);
 }
 
+/// 0xRRGGBB for the notices and the message box
+export fn neoHudColor() u32 {
+    return term.hudRgb();
+}
+
 export fn neoColorNamePtr() [*]const u8 {
     return color_name.ptr;
 }
