@@ -73,7 +73,12 @@ fn linuxExeViaCc(b: *std.Build, name: []const u8, mod: *std.Build.Module, link_n
     const obj = b.addObject(.{ .name = name, .root_module = mod });
     obj.root_module.link_libc = true;
 
+    // Strip debug info from release builds
+    const release = (mod.optimize orelse .Debug) != .Debug;
+    if (release) mod.strip = true;
+
     const link = b.addSystemCommand(&.{"cc"});
+    if (release) link.addArg("-s");
     link.addFileArg(obj.getEmittedBin());
     const out = link.addPrefixedOutputFileArg("-o", name);
     // The dev file server needs no ncurses; everything else does.
