@@ -1,3 +1,12 @@
+neo-zig 0.9.11 - Dec 19, 2026
+    - The "theme" color is now "custom": its colors are hex values in a
+      settings file, config.toml, written on the first run to
+      ~/.config/neo-zig (Windows: %APPDATA%\neo-zig)
+    - Message letters in the custom color have their own color, so they
+      stand out from the rain
+    - The custom color is in the browser too, set with the "colors" and
+      "message-color" URL parameters
+
 neo-zig 0.9.10 - Dec 19, 2026
     - Browser: the notices, the message box and the key hint follow the
       current color scheme
