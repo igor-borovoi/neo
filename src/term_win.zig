@@ -112,6 +112,7 @@ var buf: std.ArrayList(u8) = .empty;
 var color_overrides: [256]?u32 = @splat(null);
 var pair_rgb: [256]u32 = @splat(default_fg);
 var pair_theme_sgr: [256]?u8 = @splat(null); // set for pairs using the theme's colors
+var background_pair: i16 = -1; // colors text drawn without a pair, as curses' bkgdset does
 
 fn out(s: []const u8) void {
     buf.appendSlice(gpa, s) catch {};
@@ -295,25 +296,30 @@ pub fn clearScreen() void {
 }
 
 pub fn printOverlay(y: u16, x: u16, text: []const u8) void {
-    const attr: Attr = .{ .bold = true, .reverse = true };
+    var attr = pairAttr(background_pair, true);
+    attr.reverse = true;
     var col: usize = x;
     var it = std.unicode.Utf8View.initUnchecked(text).iterator();
     while (it.nextCodepoint()) |cp| : (col += 1) {
         if (col >= grid_cols) break;
         setCell(y, @intCast(col), cp, attr);
     }
-    cur_attr = .{};
+    attrReset();
+}
+
+/// The terminal default for a negative pair.
+fn pairAttr(pair: i16, bold: bool) Attr {
+    if (pair < 0) return .{ .bold = bold };
+    if (pair_theme_sgr[@intCast(pair)]) |sgr| return .{ .kind = .theme, .color = sgr, .bold = bold };
+    return .{ .kind = .rgb, .color = @intCast(pair_rgb[@intCast(pair)] & 0xFFFFFF), .bold = bold };
 }
 
 pub fn attrSet(bold: bool, pair: i16) void {
-    if (pair >= 0) {
-        if (pair_theme_sgr[@intCast(pair)]) |sgr| {
-            cur_attr = .{ .kind = .theme, .color = sgr, .bold = bold };
-            return;
-        }
+    if (pair < 0) {
+        cur_attr = .{ .kind = .rgb, .color = default_fg, .bold = bold };
+        return;
     }
-    const rgb = if (pair >= 0) pair_rgb[@intCast(pair)] else default_fg;
-    cur_attr = .{ .kind = .rgb, .color = @intCast(rgb & 0xFFFFFF), .bold = bold };
+    cur_attr = pairAttr(pair, bold);
 }
 
 pub fn attrBoldOn() void {
@@ -321,7 +327,7 @@ pub fn attrBoldOn() void {
 }
 
 pub fn attrReset() void {
-    cur_attr = .{};
+    cur_attr = pairAttr(background_pair, false);
 }
 
 pub fn putEntry(y: u16, x: u16, entry: *const types.CharEntry) void {
@@ -370,5 +376,5 @@ pub fn initColor(idx: i16, r: i16, g: i16, b: i16) void {
 }
 
 pub fn setBackgroundPair(pair: i16) void {
-    _ = pair;
+    background_pair = pair;
 }

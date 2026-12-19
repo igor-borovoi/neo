@@ -1625,9 +1625,39 @@ pub const Cloud = struct {
         }
 
         if (self.color_mode != .MONO) {
-            term.setBackgroundPair(1);
+            term.setBackgroundPair(self.hudPair());
         }
         self.force_draw_everything = true;
+    }
+
+    /// The pair that colors the notices and the message box: the darkest one of
+    /// the scheme that still reads well on a dark background (about 5:1).
+    fn hudPair(self: *const Cloud) i16 {
+        // Truecolor, 256 colors, 16 colors
+        const by_mode: [3]i16 = switch (self.color) {
+            .GREEN => .{ 3, 3, 2 },
+            .GOLD => .{ 4, 2, 2 },
+            .RED => .{ 7, 5, 2 },
+            .BLUE => .{ 8, 7, 2 },
+            .CYAN => .{ 4, 3, 2 },
+            .PURPLE => .{ 7, 7, 2 },
+            .PINK2 => .{ 8, 5, 2 },
+            .PINK => .{ 5, 4, 2 },
+            .YELLOW => .{ 2, 2, 2 },
+            .ORANGE => .{ 4, 3, 2 },
+            .GRAY => .{ 5, 5, 2 },
+            .VAPORWAVE => .{ 4, 4, 2 },
+            .RAINBOW => .{ 7, 7, 4 }, // cyan
+            .GREEN2 => .{ 8, 3, 2 },
+            .GREEN3 => .{ 5, 4, 2 },
+            .THEME => .{ 4, 4, 4 }, // bright green
+            .USER => return @intCast(@max(1, @divTrunc(self.num_color_pairs + 1, 2))),
+        };
+        return switch (self.color_mode) {
+            .TRUECOLOR => by_mode[0],
+            .COLOR256 => by_mode[1],
+            else => by_mode[2],
+        };
     }
 
     /// Get character attributes based on position in the droplet
