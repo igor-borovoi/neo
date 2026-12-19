@@ -5,7 +5,7 @@ _neo_zig() {
     local cur prev words cword
     _init_completion || return
 
-    local colors="green green2 green3 gold red blue cyan yellow orange purple pink pink2 rainbow gray vaporwave"
+    local colors="green green2 green3 gold red blue cyan yellow orange purple pink pink2 rainbow gray vaporwave custom"
     local charsets="mix katakana ascii extended english digits punc binary hex cyrillic greek arabic hebrew devanagari braille runic"
     local colormodes="mono 0 16 256 32"
 

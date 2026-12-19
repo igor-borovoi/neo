@@ -78,8 +78,8 @@ var term_active = false;
 
 /// How a cell is drawn. All zeroes is the terminal default (SGR 0).
 const Attr = packed struct(u32) {
-    color: u24 = 0, // RGB for .rgb, the SGR code for .theme
-    kind: enum(u2) { default, rgb, theme } = .default,
+    color: u24 = 0, // RGB for .rgb
+    kind: enum(u2) { default, rgb } = .default,
     bold: bool = false,
     reverse: bool = false,
     _pad: u4 = 0,
@@ -111,7 +111,6 @@ var buf: std.ArrayList(u8) = .empty;
 
 var color_overrides: [256]?u32 = @splat(null);
 var pair_rgb: [256]u32 = @splat(default_fg);
-var pair_theme_sgr: [256]?u8 = @splat(null); // set for pairs using the theme's colors
 var background_pair: i16 = -1; // colors text drawn without a pair, as curses' bkgdset does
 
 fn out(s: []const u8) void {
@@ -174,7 +173,6 @@ fn sendAttr(attr: Attr) void {
     switch (attr.kind) {
         .default => {},
         .rgb => outFmt(";38;2;{d};{d};{d}", .{ (attr.color >> 16) & 0xFF, (attr.color >> 8) & 0xFF, attr.color & 0xFF }),
-        .theme => outFmt(";{d}", .{attr.color}),
     }
     out("m");
 }
@@ -310,7 +308,6 @@ pub fn printOverlay(y: u16, x: u16, text: []const u8) void {
 /// The terminal default for a negative pair.
 fn pairAttr(pair: i16, bold: bool) Attr {
     if (pair < 0) return .{ .bold = bold };
-    if (pair_theme_sgr[@intCast(pair)]) |sgr| return .{ .kind = .theme, .color = sgr, .bold = bold };
     return .{ .kind = .rgb, .color = @intCast(pair_rgb[@intCast(pair)] & 0xFFFFFF), .bold = bold };
 }
 
@@ -351,22 +348,10 @@ pub fn useDefaultColors() void {}
 pub fn initPair(pair: i16, fg: i16, bg: i16) void {
     _ = bg;
     if (pair < 0) return;
-    pair_theme_sgr[@intCast(pair)] = null;
     pair_rgb[@intCast(pair)] = if (fg >= 0 and fg < 256)
         color_overrides[@intCast(fg)] orelse palette.xterm[@intCast(fg)]
     else
         default_fg;
-}
-
-/// Pair using one of the terminal theme's 16 ANSI colors, or its text color for
-/// -1, on the theme's background.
-pub fn initThemePair(pair: i16, ansi: i16) void {
-    if (pair < 0) return;
-    pair_theme_sgr[@intCast(pair)] = switch (ansi) {
-        0...7 => @intCast(30 + ansi),
-        8...15 => @intCast(90 + ansi - 8),
-        else => 39,
-    };
 }
 
 pub fn initColor(idx: i16, r: i16, g: i16, b: i16) void {

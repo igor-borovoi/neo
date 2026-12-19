@@ -21,6 +21,7 @@ _neo-zig() {
         'rainbow:cycling rainbow'
         'gray:grayscale'
         'vaporwave:vaporwave palette'
+        'custom:your colors, from the settings file'
     )
 
     charsets=(

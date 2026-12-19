@@ -139,11 +139,6 @@ pub fn initPair(pair: i16, fg: i16, bg: i16) void {
         default_fg;
 }
 
-/// There is no terminal theme here, so this falls back to the standard colors.
-pub fn initThemePair(pair: i16, ansi: i16) void {
-    initPair(pair, ansi, -1);
-}
-
 pub fn initColor(idx: i16, r: i16, g: i16, b: i16) void {
     if (idx < 0 or idx >= 256) return;
     const scale = palette.scaleComponent;

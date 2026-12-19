@@ -37,6 +37,7 @@ Time and I/O go through `std.Io` in Zig 0.16. `src/time.zig` is a thin compat sh
 - **controls.zig** - Charset and color cycle order and names, shared by main.zig and wasm_main.zig
 - **message.zig** - `MessageLayer`: hidden big-letter mask (5x7 font, word wrap, auto scale, timing). `Cloud.getAttr` highlights rain inside letters and dims the rest; letter cells hold their character after a stream passes
 - **template.zig** - Expands `{time}` / `{date}` (optionally `{time:HH:mm}`) and the `{until:18:00}` countdown in messages; local time comes from `time.localSeconds`
+- **config.zig** - Settings file (`~/.config/neo-zig/config.toml`, Windows `%APPDATA%\neo-zig\config.toml`): its path, starting content and a parser for the TOML subset it uses. `main.zig` loads it at startup, writing it if missing; it defines the `custom` color (`Cloud.custom_theme`) as hex colors. The file is not used on wasm, where the page passes the colors from URL parameters
 - **editor.zig** - Centered TUI box for editing the message (native only; the web page uses an HTML input)
 - **types.zig** - Enums and type definitions (Charset, Color, ColorMode, etc.)
 - **benchmark.zig** - Performance benchmarking utilities

@@ -74,7 +74,7 @@ From cmd, wrap either one: `powershell -c "irm https://raw.githubusercontent.com
 
 ### Uninstall
 
-The installer adds a single file and the app saves no settings, so deleting that file removes everything.
+The installer adds a single file. The app itself writes one more, its settings file, on the first run: delete the `neo-zig` folder in `~/.config` (Windows: `%APPDATA%`) to remove that too.
 
 Linux and macOS (add `sudo` before `rm` if permission is denied):
 
@@ -167,7 +167,8 @@ Options are passed via URL query parameters:
 http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ```
 
-- `color` - green, green2, green3, gold, red, blue, cyan, yellow, orange, purple, pink, pink2, rainbow, vaporwave, gray
+- `color` - green, green2, green3, gold, red, blue, cyan, yellow, orange, purple, pink, pink2, rainbow, vaporwave, gray, custom
+- `colors`, `message-color` - the custom color's own colors, as hex without the `#`: `?colors=0b3d2e,19d38f,ffffff&message-color=ffd166` (`message-color=gradient` shades the letters like the rain)
 - `charset` - mix, katakana, ascii, extended, english, digits, punc, cyrillic, greek, arabic, hebrew, devanagari, braille, runic, binary, hex
 - `speed` - fall speed (1-100, default 20)
 - `message` - text revealed in the rain, e.g. `message=WAKE+UP+NEO` or `message={time}`
@@ -198,7 +199,7 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 ./zig-out/bin/neo-zig --color=gray
 ./zig-out/bin/neo-zig --color=rainbow
 ./zig-out/bin/neo-zig --color=vaporwave
-./zig-out/bin/neo-zig --color=theme     # Your terminal theme's own colors (not in the browser)
+./zig-out/bin/neo-zig --color=custom    # Your own colors, see "Custom color" below
 
 # Character sets
 ./zig-out/bin/neo-zig --charset=mix        # Default: Japanese 60%, Cyrillic 20%, Braille 12%, ASCII 8%
@@ -248,6 +249,26 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 # Combine options
 ./zig-out/bin/neo-zig --color=gold --charset=katakana --async -S=30
 ```
+
+### Custom color
+
+The `custom` color (`--color=custom`, or press `c` until it comes up) is yours to define. Its colors are in a settings file that neo-zig writes on the first run:
+
+- Linux and macOS: `~/.config/neo-zig/config.toml` (or under `$XDG_CONFIG_HOME`)
+- Windows: `%APPDATA%\neo-zig\config.toml`
+
+```toml
+[custom]
+colors = ["#0b3d2e", "#0f5f45", "#128a5f", "#16b078", "#19d38f", "#4be9ae", "#7dffcf", "#ffffff"]
+message = "#ffd166"
+```
+
+- `colors` - the rain, from the dim tail to the bright head, 2 to 16 colors. Repeat a color to make it cover more of the trail.
+- `message` - the letters of a message, or `"gradient"` to shade them like the rain.
+
+The file is [TOML](https://toml.io); colors are hex strings, `"#rrggbb"`. Changes apply the next time neo-zig starts; delete the file to get the defaults back. `neo-zig --help` prints where the file is.
+
+The browser version has no settings file: it shows the same default colors, and takes its own from the `colors` and `message-color` URL parameters.
 
 ### Controls
 

@@ -21,7 +21,6 @@ pub const putAscii = backend.putAscii;
 pub const isCellEmpty = backend.isCellEmpty;
 pub const useDefaultColors = backend.useDefaultColors;
 pub const initPair = backend.initPair;
-pub const initThemePair = backend.initThemePair;
 pub const initColor = backend.initColor;
 pub const setBackgroundPair = backend.setBackgroundPair;
 

@@ -4,6 +4,8 @@ const types = @import("types.zig");
 const message_mod = @import("message.zig");
 const MessageLayer = message_mod.MessageLayer;
 const time = @import("time.zig");
+const config = @import("config.zig");
+const palette = @import("palette.zig");
 
 pub const MIN_SPEED: f32 = 1.0;
 pub const MAX_SPEED: f32 = 100.0;
@@ -84,6 +86,10 @@ pub const Cloud = struct {
     color_mode: types.ColorMode = .MONO,
     num_color_pairs: c_int = 7,
     usr_colors: std.ArrayList(types.ColorContent),
+    /// The CUSTOM color, as the settings file defines it
+    custom_theme: config.CustomTheme = .{},
+    /// Pair for the letters of a message, 0 to shade them like the rain
+    letter_pair: c_int = 0,
 
     const Droplet = struct {
         p_cloud: ?*Cloud = null,
@@ -226,6 +232,8 @@ pub const Cloud = struct {
         self.message = .{};
         self.startup = .{};
         self.usr_colors = std.ArrayList(types.ColorContent).initCapacity(allocator, 0) catch @panic("OOM");
+        self.custom_theme = .{};
+        self.letter_pair = 0;
         self.current_attr = null;
 
         self.lines = 25;
@@ -392,6 +400,7 @@ pub const Cloud = struct {
     /// behind the head and 0 at the tail, which is also what a letter keeps
     /// glowing at until the next stream passes.
     fn letterAttr(self: *const Cloud, brightness: f32) types.CharAttr {
+        if (self.letter_pair > 0) return .{ .color_pair = self.letter_pair, .is_bold = true };
         const brightest = @max(self.num_color_pairs - 1, 1);
         const dimmest = @min(@max(@divTrunc(self.num_color_pairs, 2), 2), brightest);
         const range: f32 = @floatFromInt(brightest - dimmest);
@@ -983,6 +992,7 @@ pub const Cloud = struct {
 
     pub fn setColor(self: *Cloud, color: types.Color) !void {
         self.color = color;
+        self.letter_pair = 0;
         term.useDefaultColors();
 
         // For MONO mode, don't set any colors - use terminal defaults
@@ -1567,16 +1577,18 @@ pub const Cloud = struct {
                     term.initPair(3, 7, @intCast(bg_color)); // Light gray (head)
                 }
             },
-            .THEME => {
-                // The terminal theme's own greens, text color and background.
-                // Repeated pairs set how much of the trail each color covers.
-                self.num_color_pairs = 6;
-                term.initThemePair(1, 2); // Green
-                term.initThemePair(2, 2);
-                term.initThemePair(3, 2);
-                term.initThemePair(4, 10); // Bright green
-                term.initThemePair(5, 10);
-                term.initThemePair(6, -1); // Default text color (head)
+            .CUSTOM => {
+                // From the settings file. Repeated colors set how much of the
+                // trail each one covers.
+                const theme = &self.custom_theme;
+                self.num_color_pairs = theme.len;
+                for (theme.colors[0..theme.len], 1..) |rgb, pair| {
+                    self.initCustomPair(@intCast(pair), rgb, @intCast(bg_color));
+                }
+                if (theme.message) |message_color| {
+                    self.letter_pair = self.num_color_pairs + 1;
+                    self.initCustomPair(@intCast(self.letter_pair), message_color, @intCast(bg_color));
+                }
             },
             .GREEN3 => {
                 // Lime: leans to yellow, away from CYAN
@@ -1630,6 +1642,64 @@ pub const Cloud = struct {
         self.force_draw_everything = true;
     }
 
+    fn initCustomPair(self: *const Cloud, pair: i16, rgb: u32, bg_color: i16) void {
+        if (self.color_mode == .TRUECOLOR) {
+            // Palette entries no other scheme uses in this mode
+            const slot: i16 = 200 + pair;
+            term.initColor(slot, scaleTo1000(rgb >> 16), scaleTo1000(rgb >> 8), scaleTo1000(rgb));
+            term.initPair(pair, slot, bg_color);
+        } else {
+            const candidates: []const u32 = if (self.color_mode == .COLOR256) &palette.xterm else palette.xterm[0..16];
+            term.initPair(pair, nearestColor(candidates, rgb), bg_color);
+        }
+    }
+
+    /// The same rule as `hudPair`, worked out from the colors: the darkest one
+    /// that reads well, or the brightest if none does.
+    fn customHudPair(self: *const Cloud) i16 {
+        const theme = &self.custom_theme;
+        var brightest: usize = 0;
+        for (theme.colors[0..theme.len], 0..) |rgb, i| {
+            if (luminance(rgb) >= 0.2) return @intCast(i + 1);
+            if (luminance(rgb) > luminance(theme.colors[brightest])) brightest = i;
+        }
+        return @intCast(brightest + 1);
+    }
+
+    /// WCAG relative luminance, 0 for black to 1 for white.
+    fn luminance(rgb: u32) f32 {
+        var sum: f32 = 0;
+        for ([_]u5{ 16, 8, 0 }, [_]f32{ 0.2126, 0.7152, 0.0722 }) |shift, weight| {
+            const v = @as(f32, @floatFromInt((rgb >> shift) & 0xFF)) / 255.0;
+            sum += weight * if (v <= 0.04045) v / 12.92 else std.math.pow(f32, (v + 0.055) / 1.055, 2.4);
+        }
+        return sum;
+    }
+
+    fn scaleTo1000(component: u32) i16 {
+        // Rounded up, so that scaling back down to 0-255 gives the same value
+        return @intCast(((component & 0xFF) * 1000 + 254) / 255);
+    }
+
+    /// Index of the color in `candidates` closest to `rgb`.
+    fn nearestColor(candidates: []const u32, rgb: u32) i16 {
+        var best: usize = 0;
+        var best_dist: u32 = std.math.maxInt(u32);
+        for (candidates, 0..) |candidate, i| {
+            var dist: u32 = 0;
+            for ([_]u5{ 16, 8, 0 }) |shift| {
+                const a: i32 = @intCast((candidate >> shift) & 0xFF);
+                const b: i32 = @intCast((rgb >> shift) & 0xFF);
+                dist += @intCast((a - b) * (a - b));
+            }
+            if (dist < best_dist) {
+                best_dist = dist;
+                best = i;
+            }
+        }
+        return @intCast(best);
+    }
+
     /// The pair that colors the notices and the message box: the darkest one of
     /// the scheme that still reads well on a dark background (about 5:1).
     fn hudPair(self: *const Cloud) i16 {
@@ -1650,7 +1720,7 @@ pub const Cloud = struct {
             .RAINBOW => .{ 7, 7, 4 }, // cyan
             .GREEN2 => .{ 8, 3, 2 },
             .GREEN3 => .{ 5, 4, 2 },
-            .THEME => .{ 4, 4, 4 }, // bright green
+            .CUSTOM => return self.customHudPair(),
             .USER => return @intCast(@max(1, @divTrunc(self.num_color_pairs + 1, 2))),
         };
         return switch (self.color_mode) {

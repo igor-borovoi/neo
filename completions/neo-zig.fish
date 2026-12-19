@@ -1,7 +1,7 @@
 # fish completion for neo-zig
 # Place in ~/.config/fish/completions/ or /usr/share/fish/vendor_completions.d/
 
-set -l colors green green2 green3 gold red blue cyan yellow orange purple pink pink2 rainbow gray vaporwave
+set -l colors green green2 green3 gold red blue cyan yellow orange purple pink pink2 rainbow gray vaporwave custom
 set -l charsets mix katakana ascii extended english digits punc binary hex cyrillic greek arabic hebrew devanagari braille runic
 set -l colormodes mono 0 16 256 32
 
@@ -26,6 +26,7 @@ complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "go
 complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "red"       -d 'Red'
 complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "rainbow"   -d 'Cycling rainbow'
 complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "vaporwave" -d 'Vaporwave palette'
+complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "custom"    -d 'Your colors, from the settings file'
 
 # Per-value descriptions for --charset
 complete -c neo-zig -l charset -n '__fish_seen_argument -l charset' -a "arabic"   -d 'Arabic (flows left-to-right)'

@@ -7,7 +7,7 @@ const KEY = { UP: 0x101, DOWN: 0x102, RIGHT: 0x103, LEFT: 0x104, ESC: 27 };
 const COLOR_IDS = {
   green: 1, green2: 2, green3: 3, yellow: 4, orange: 5, red: 6, blue: 7,
   cyan: 8, gold: 9, rainbow: 10, purple: 11, pink: 12, pink2: 13,
-  vaporwave: 14, gray: 15,
+  vaporwave: 14, gray: 15, custom: 16,
 };
 
 // Mirrors types.Charset enum values
@@ -65,7 +65,10 @@ async function main() {
   wasm = instance.exports;
 
   const params = new URLSearchParams(location.search);
-  const colorId = COLOR_IDS[params.get("color")] ?? COLOR_IDS.green;
+  // The custom color's own colors: ?colors=0b3d2e,19d38f,ffffff&message-color=ffd166
+  const customColors = (params.get("colors") ?? "").split(",").map(parseHex);
+  const hasCustom = customColors.length >= 2 && customColors.length <= 16 && !customColors.includes(null);
+  const colorId = COLOR_IDS[params.get("color")] ?? (hasCustom ? COLOR_IDS.custom : COLOR_IDS.green);
   const charsetId = CHARSET_IDS[params.get("charset")] ?? CHARSET_IDS.mix;
   const speed = parseFloat(params.get("speed")) || 20;
   let seed = new Uint32Array(2);
@@ -78,6 +81,13 @@ async function main() {
   }
 
   wasm.neoInit(seed[0], seed[1], colorId, charsetId, speed);
+  if (hasCustom) {
+    wasm.neoCustomClear();
+    for (const rgb of customColors) wasm.neoCustomAdd(rgb);
+  }
+  const letters = params.get("message-color");
+  if (letters === "gradient") wasm.neoCustomMessage(-1);
+  else if (parseHex(letters ?? "") !== null) wasm.neoCustomMessage(parseHex(letters));
   syncLocalTime();
   if (params.has("message")) {
     message = startupMessage = params.get("message");
@@ -117,6 +127,12 @@ function watchForChanges() {
       // Server briefly down mid-rebuild; retry on the next tick.
     }
   }, 1000);
+}
+
+// "rrggbb", with or without a leading #, as a number; null if it is not a color
+function parseHex(text) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(text.trim());
+  return match ? parseInt(match[1], 16) : null;
 }
 
 function resize() {

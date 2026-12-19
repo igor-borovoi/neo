@@ -6,6 +6,7 @@ const cloud_mod = @import("cloud.zig");
 const Cloud = cloud_mod.Cloud;
 const time = @import("time.zig");
 const controls = @import("controls.zig");
+const config = @import("config.zig");
 const Editor = @import("editor.zig").Editor;
 
 const charsetName = controls.charsetName;
@@ -259,7 +260,7 @@ fn printVersion() noreturn {
     std.process.exit(0);
 }
 
-fn printHelp(appName: []const u8) noreturn {
+fn printHelp(appName: []const u8, env: *const std.process.Environ.Map) noreturn {
     std.debug.print("Usage: {s} [OPTIONS]\n", .{appName});
     std.debug.print("\n", .{});
     std.debug.print("Simulate the digital rain from \"The Matrix\"\n", .{});
@@ -268,7 +269,7 @@ fn printHelp(appName: []const u8) noreturn {
     std.debug.print("  -h, --help             show this help message\n", .{});
     std.debug.print("  -V, --version          print the version\n", .{});
     std.debug.print("  -S, --speed=NUM        set the scroll speed, 1-100 (default: 20)\n", .{});
-    std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.; theme = your terminal's colors)\n", .{});
+    std.debug.print("  -c, --color=COLOR       set the color (green, gold, red, etc.; custom = the one in the settings file)\n", .{});
     std.debug.print("      --colormode=MODE    set color mode (0=mono, 16=16 colors, 256=256 colors, 32=truecolor)\n", .{});
     std.debug.print("  -m, --message=STR      reveal a message in the rain (Enter edits it while running)\n", .{});
     std.debug.print("                         {{time}} and {{date}} are filled in and tick, {{time:HH:mm}} sets a format\n", .{});
@@ -281,6 +282,10 @@ fn printHelp(appName: []const u8) noreturn {
     std.debug.print("      --no-glitch        disable glitch animation\n", .{});
     std.debug.print("      --droplets=NUM     set maximum number of droplets (default: based on terminal width)\n", .{});
     std.debug.print("\n", .{});
+    var dir_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    if (config.dirPath(&dir_buf, env)) |dir| {
+        std.debug.print("Settings file (defines the custom color): {s}{c}{s}\n", .{ dir, std.fs.path.sep, config.FILE_NAME });
+    }
     std.debug.print("If you see a blank screen, try --colormode=0 for monochrome mode.\n", .{});
     std.debug.print("This is a Zig port of the original C++ neo program.\n", .{});
     std.debug.print("See the C++ version for full feature support.\n", .{});
@@ -366,8 +371,8 @@ pub fn main(init: std.process.Init) !void {
                 requested_color = .PINK2;
             } else if (std.mem.eql(u8, color_str, "vaporwave")) {
                 requested_color = .VAPORWAVE;
-            } else if (std.mem.eql(u8, color_str, "theme")) {
-                requested_color = .THEME;
+            } else if (std.mem.eql(u8, color_str, "custom")) {
+                requested_color = .CUSTOM;
             }
         } else if (std.mem.eql(u8, arg, "--colormode") or std.mem.startsWith(u8, arg, "--colormode=")) {
             const mode_str = if (std.mem.indexOfScalar(u8, arg, '=')) |eq|
@@ -476,12 +481,15 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (show_help) {
-        printHelp(program_name);
+        printHelp(program_name, init.environ_map);
     }
 
     if (show_version) {
         printVersion();
     }
+
+    // Writes the settings file on the first run
+    const settings = config.load(init.io, init.environ_map);
 
     // Initialize the terminal backend; resolves the effective color mode
     const color_mode = term.initTerm(usr_color_mode);
@@ -495,6 +503,7 @@ pub fn main(init: std.process.Init) !void {
     defer cloud.deinit();
 
     cloud.setSpeed(speed);
+    cloud.custom_theme = settings.theme;
 
     // Apply requested charset
     if (requested_charset) |charset| {
@@ -562,6 +571,12 @@ pub fn main(init: std.process.Init) !void {
     var notice_width: usize = 0; // cells of row 0 the notification covers
     var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
+
+    if (settings.bad_line != 0) {
+        var buf: [64]u8 = undefined;
+        const msg = std.fmt.bufPrint(&buf, " " ++ config.FILE_NAME ++ ": line {d} ignored ", .{settings.bad_line}) catch "";
+        notification.setMessage(msg, 8, prev_time);
+    }
 
     while (cloud.raining) {
         const cur_time = time.Instant.now(init.io);

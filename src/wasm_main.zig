@@ -5,6 +5,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const cloud_mod = @import("cloud.zig");
 const controls = @import("controls.zig");
+const config = @import("config.zig");
 const term = @import("term_web.zig");
 const time = @import("time.zig");
 
@@ -32,6 +33,24 @@ export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, sp
     if (speed > 0) cloud.setSpeed(speed);
     cloud.color = color;
     cloud.saveStartupSettings() catch return;
+}
+
+/// The custom color has no settings file here: the host may replace its
+/// defaults, after `neoInit` and before `neoReset`, with at least two colors.
+export fn neoCustomClear() void {
+    cloud.custom_theme.len = 0;
+}
+
+export fn neoCustomAdd(rgb: u32) void {
+    const theme = &cloud.custom_theme;
+    if (theme.len == config.MAX_COLORS) return;
+    theme.colors[theme.len] = @intCast(rgb & 0xFFFFFF);
+    theme.len += 1;
+}
+
+/// The color of message letters, negative to shade them like the rain.
+export fn neoCustomMessage(rgb: i32) void {
+    cloud.custom_theme.message = if (rgb < 0) null else @intCast(rgb & 0xFFFFFF);
 }
 
 /// The host writes UTF-8 text here, then calls `neoSetMessage` with its length

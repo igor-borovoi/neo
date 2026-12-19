@@ -217,6 +217,21 @@ pub fn main(init: std.process.Init) !void {
     }
     std.debug.print("template test passed!\n", .{});
 
+    // Settings file: the starting content gives the defaults, edits are read,
+    // and a bad line is reported and leaves the default in place
+    const config = @import("config.zig");
+    const fresh = config.parse(config.TEMPLATE);
+    if (fresh.bad_line != 0 or !std.meta.eql(fresh.theme, config.CustomTheme{})) @panic("the settings template is not the defaults");
+    const edited = config.parse("# top\r\n[custom] # the color\r\ncolors = [\r\n  \"#102030\", # dim\r\n  '#AbCdEf' ,\"#ffffff\",\r\n]\r\nmessage = \"gradient\"\r\n[later]\r\nnonsense\r\n");
+    if (edited.bad_line != 0 or edited.theme.len != 3 or edited.theme.message != null or
+        edited.theme.colors[0] != 0x102030 or edited.theme.colors[1] != 0xabcdef or edited.theme.colors[2] != 0xffffff)
+    {
+        @panic("settings were not read");
+    }
+    const broken = config.parse("[custom]\ncolors = [\"#102030\"]\nmessage = \"green\"\nmessage = #ffd166\nspeed = \"3\"\n");
+    if (broken.bad_line != 2 or !std.meta.eql(broken.theme, config.CustomTheme{})) @panic("bad settings were not rejected");
+    std.debug.print("settings test passed!\n", .{});
+
     // Editor: insert in the middle, delete, submit
     var editor = Editor{};
     editor.open("NO");

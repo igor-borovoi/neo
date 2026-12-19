@@ -1,4 +1,3 @@
-const builtin = @import("builtin");
 const types = @import("types.zig");
 
 pub const CHARSET_CYCLE = [_]types.Charset{
@@ -42,7 +41,7 @@ pub fn charsetName(charset: types.Charset) []const u8 {
     };
 }
 
-const colors = [_]types.Color{
+pub const COLOR_CYCLE = [_]types.Color{
     .GREEN,
     .GREEN2,
     .GREEN3,
@@ -58,10 +57,8 @@ const colors = [_]types.Color{
     .PINK2,
     .VAPORWAVE,
     .GRAY,
+    .CUSTOM,
 };
-
-/// A browser page has no terminal theme to take colors from.
-pub const COLOR_CYCLE = if (builtin.target.cpu.arch.isWasm()) colors else colors ++ [_]types.Color{.THEME};
 
 pub fn colorName(color: types.Color) []const u8 {
     return switch (color) {
@@ -80,7 +77,7 @@ pub fn colorName(color: types.Color) []const u8 {
         .PINK2 => "pink2",
         .VAPORWAVE => "vaporwave",
         .GRAY => "gray",
-        .THEME => "theme",
+        .CUSTOM => "custom",
         else => "unknown",
     };
 }
