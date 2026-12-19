@@ -1,3 +1,7 @@
+neo-zig 0.9.10 - Dec 19, 2026
+    - Browser: the notices, the message box and the key hint follow the
+      current color scheme
+
 neo-zig 0.1.0 - Dec 2025
     - Initial Zig port of neo
     - Ported from neo 0.6.1 C++ version
