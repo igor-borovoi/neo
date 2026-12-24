@@ -168,6 +168,22 @@ fn simpleMatrixMode(target_fps: f32, io: std.Io) !void {
     }
 }
 
+/// The detail level in use: one picked by hand, or left to the governor
+const DetailControl = struct {
+    /// null: auto
+    choice: ?detail_mod.Detail,
+    /// What it was launched with, for `r`
+    startup: ?detail_mod.Detail,
+    governor: detail_mod.Governor = .{},
+
+    fn set(self: *DetailControl, cloud: *Cloud, choice: ?detail_mod.Detail) void {
+        self.choice = choice;
+        // Auto starts from the top and works its way down if it has to
+        cloud.setDetail(choice orelse .full);
+        self.governor = .{};
+    }
+};
+
 fn restartCloud(cloud: *Cloud) void {
     cloud.restart() catch |err| {
         std.debug.print("Restart failed: {}\n", .{err});
@@ -180,7 +196,7 @@ fn resizeCloud(cloud: *Cloud) void {
     };
 }
 
-fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState, now: time.Instant) bool {
+fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState, detail: *DetailControl, now: time.Instant) bool {
     const key = term.getKey();
     if (key == .none) return false;
 
@@ -226,7 +242,16 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
             notification.setMessage(msg, 5, now);
         },
         .char => |ch| switch (ch) {
-            'r' => restartCloud(cloud),
+            'r' => {
+                restartCloud(cloud);
+                detail.set(cloud, detail.startup);
+            },
+            'd', 'D' => {
+                detail.set(cloud, detail_mod.cycle(detail.choice, ch == 'd'));
+                var buf: [64]u8 = undefined;
+                const msg = std.fmt.bufPrint(&buf, " Detail: {s} ", .{detail_mod.choiceName(detail.choice)}) catch return true;
+                notification.setMessage(msg, 5, now);
+            },
             'p', ' ' => cloud.togglePause(),
             '\r', '\n' => editor.open(cloud.message.template.items),
             'c', 'C' => {
@@ -597,8 +622,7 @@ pub fn main(init: std.process.Init) !void {
     var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
     // A benchmark must draw the same thing on every run
-    const auto_detail = fixed_detail == null and !benchmark_mode;
-    var governor = detail_mod.Governor{};
+    var detail = DetailControl{ .choice = fixed_detail, .startup = fixed_detail };
     var write_ns: u64 = 0; // how long the last frame took to reach the terminal
     var governed_speed = cloud.speed;
     var governed_cells = @as(u32, cloud.lines) * cloud.cols;
@@ -612,7 +636,7 @@ pub fn main(init: std.process.Init) !void {
     while (cloud.raining) {
         const cur_time = time.Instant.now(init.io);
 
-        _ = handleInput(&cloud, &editor, &notification, cur_time);
+        _ = handleInput(&cloud, &editor, &notification, &detail, cur_time);
 
         // Say how to get out of a pause, since the screen just stands still
         if (cloud.pause) {
@@ -629,14 +653,14 @@ pub fn main(init: std.process.Init) !void {
         // Check for terminal resize every frame
         checkTerminalResize(&cloud);
 
-        if (auto_detail and !cloud.pause) {
+        if (detail.choice == null and !benchmark_mode and !cloud.pause) {
             const cells = @as(u32, cloud.lines) * cloud.cols;
             if (cloud.speed != governed_speed or cells != governed_cells) {
                 governed_speed = cloud.speed;
                 governed_cells = cells;
-                governor.loadChanged();
+                detail.governor.loadChanged();
             }
-            if (governor.frame(cur_time.since(prev_time), write_ns, cloud.detail)) |level| {
+            if (detail.governor.frame(cur_time.since(prev_time), write_ns, cloud.detail)) |level| {
                 cloud.setDetail(level);
                 var buf: [64]u8 = undefined;
                 const msg = std.fmt.bufPrint(&buf, " Detail: {s} ", .{level.name()}) catch "";

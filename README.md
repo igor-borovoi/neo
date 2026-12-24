@@ -284,6 +284,7 @@ The browser version has no settings file: it shows the same default colors, and 
 - `↑` / `↓` - Increase/decrease speed
 - `←` / `→` - Cycle through charsets
 - `c` / `Shift+C` - Next/previous color
+- `d` / `Shift+D` - Next/previous shading detail: auto, full, plain, medium, low, flat (terminal only)
 
 ### All Options
 

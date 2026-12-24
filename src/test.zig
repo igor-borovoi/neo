@@ -303,6 +303,17 @@ pub fn main(init: std.process.Init) !void {
     // A stopped process is not a slow terminal
     gov = .{};
     if (gov.frame(3600 * sec, 3600 * sec, .full) != null) @panic("governor took a suspend for a slow terminal");
+    // The `d` key goes around: auto, full ... flat, auto; Shift+D the other way
+    var choice: ?Detail = null;
+    for ([_]?Detail{ .full, .plain, .medium, .low, .flat, null }) |want| {
+        choice = detail.cycle(choice, true);
+        if (choice != want) @panic("detail does not cycle forward");
+    }
+    for ([_]?Detail{ .flat, .low, .medium, .plain, .full, null }) |want| {
+        choice = detail.cycle(choice, false);
+        if (choice != want) @panic("detail does not cycle backward");
+    }
+    if (!std.mem.eql(u8, detail.choiceName(null), "auto") or !std.mem.eql(u8, detail.choiceName(.low), "low")) @panic("detail choice names are wrong");
     std.debug.print("detail test passed!\n", .{});
 
     std.debug.print("spawnDroplets test passed!\n", .{});

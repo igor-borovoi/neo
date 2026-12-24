@@ -52,6 +52,18 @@ pub const Detail = enum(u8) {
     }
 };
 
+/// The next choice in the order the `d` key steps through: auto (null), then
+/// the levels from full to flat, and around again.
+pub fn cycle(choice: ?Detail, forward: bool) ?Detail {
+    const level = choice orelse return if (forward) .full else Detail.lowest;
+    if (level == (if (forward) Detail.lowest else .full)) return null;
+    return if (forward) level.lower() else level.higher();
+}
+
+pub fn choiceName(choice: ?Detail) []const u8 {
+    return if (choice) |level| level.name() else "auto";
+}
+
 /// Picks the detail level from how long the terminal takes to accept each
 /// frame. A terminal that keeps up takes the output at once; one that is
 /// behind leaves the write waiting, and that wait is what is measured here.
