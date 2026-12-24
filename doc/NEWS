@@ -1,3 +1,23 @@
+neo-zig 0.9.13 - Dec 24, 2026
+    - New option --fps=NUM (auto, or 5-240) and the f / Shift+F keys set
+      the frame rate. Auto, the default, runs at 60 frames a second and,
+      while the terminal cannot keep up, drops to 30 and 20 before it
+      reduces the shading
+    - New option --density=NUM (0.1-1.0) and the + / - keys thin the
+      rain, which is also less work for a slow terminal
+    - The d / Shift+D keys step through the shading detail levels
+    - The reduced detail levels use a brighter color where full detail
+      has bold
+    - Pausing lists the keys in a box in the middle of the screen; a
+      short hint at start says how to get there
+    - Changes the program makes by itself are announced on the first
+      row, the keys on the second
+    - Fixed single characters left behind outside any stream in kitty:
+      the mix charset held a voiced sound mark that kitty joins onto the
+      character before it
+    - Browser: the same keys, the "detail", "fps" and "density" URL
+      parameters and the list of keys while paused
+
 neo-zig 0.9.12 - Dec 24, 2026
     - Smoother rain in terminals that are slow to draw it, Terminal.app on
       macOS for one: while the terminal cannot keep up, the shading is

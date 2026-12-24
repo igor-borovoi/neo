@@ -364,7 +364,7 @@ fn checkTerminalResize(cloud: *Cloud) void {
 }
 
 fn printVersion() noreturn {
-    std.debug.print("neo-zig 0.9.12 (Zig version)\n", .{});
+    std.debug.print("neo-zig 0.9.13 (Zig version)\n", .{});
     std.debug.print("Built from neo C++ version\n", .{});
     std.debug.print("Copyright (C) 2021 Stewart Reive\n", .{});
     std.debug.print("Zig port Copyright (C) 2025-2026 Ihar Baravy\n", .{});
