@@ -21,6 +21,8 @@ complete -c neo-zig -s c -l color       -d 'Set color' -r -a "$colors"
 complete -c neo-zig      -l colormode   -d 'Set color mode' -r -a "$colormodes"
 complete -c neo-zig      -l charset     -d 'Set character set' -r -a "$charsets"
 complete -c neo-zig      -l detail      -d 'Shading detail (default: auto)' -r -a "$details"
+complete -c neo-zig      -l density     -d 'How much rain falls, 0.1-1.0 (default: 1.0)' -r
+complete -c neo-zig      -l fps         -d 'Frame rate, auto or 5-240 (default: auto)' -r -a "auto 120 60 30 20"
 
 # Per-value descriptions for --color
 complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "green"     -d 'Classic Matrix green'

@@ -9,15 +9,16 @@ const controls = @import("controls.zig");
 const config = @import("config.zig");
 const Editor = @import("editor.zig").Editor;
 const detail_mod = @import("detail.zig");
+const cheatsheet = @import("cheatsheet.zig");
 
 const charsetName = controls.charsetName;
 const cycleCharsetForward = controls.cycleCharsetForward;
 const cycleCharsetBackward = controls.cycleCharsetBackward;
 
-/// No display shows more frames than this, and the rain moves at most 25 rows
-/// a second. Sending more only makes work for the terminal.
-const FRAME_NS: u64 = std.time.ns_per_s / 120;
-
+/// Shown where the notices are for the first seconds. Short, so it fits
+/// a narrow window: the full list of keys is one key press away.
+const START_HINT = " Space: pause and list the keys ";
+const START_HINT_SECONDS = 6;
 const PAUSE_NOTICE = " Paused - press Space to resume ";
 /// Long enough to stay up for as long as anyone leaves it paused
 const PAUSE_NOTICE_SECONDS = 365 * 24 * 60 * 60;
@@ -168,19 +169,84 @@ fn simpleMatrixMode(target_fps: f32, io: std.Io) !void {
     }
 }
 
-/// The detail level in use: one picked by hand, or left to the governor
-const DetailControl = struct {
+/// What is sent to the terminal: the frame rate and the shading detail, each
+/// picked by hand or left to the governor.
+const Quality = struct {
     /// null: auto
-    choice: ?detail_mod.Detail,
+    detail_choice: ?detail_mod.Detail,
+    fps_choice: ?u16,
     /// What it was launched with, for `r`
-    startup: ?detail_mod.Detail,
+    detail_startup: ?detail_mod.Detail,
+    fps_startup: ?u16,
+    /// The frame rate in use
+    fps: u16,
     governor: detail_mod.Governor = .{},
+    /// A key changed something, so a notice of the governor's is out of date
+    set_by_hand: bool = false,
 
-    fn set(self: *DetailControl, cloud: *Cloud, choice: ?detail_mod.Detail) void {
-        self.choice = choice;
+    fn init(detail_choice: ?detail_mod.Detail, fps_choice: ?u16) Quality {
+        return .{
+            .detail_choice = detail_choice,
+            .fps_choice = fps_choice,
+            .detail_startup = detail_choice,
+            .fps_startup = fps_choice,
+            .fps = fps_choice orelse detail_mod.FPS_AUTO[0],
+        };
+    }
+
+    fn setDetail(self: *Quality, cloud: *Cloud, choice: ?detail_mod.Detail) void {
+        self.detail_choice = choice;
         // Auto starts from the top and works its way down if it has to
         cloud.setDetail(choice orelse .full);
         self.governor = .{};
+        self.set_by_hand = true;
+    }
+
+    fn setFps(self: *Quality, choice: ?u16) void {
+        self.fps_choice = choice;
+        self.fps = choice orelse detail_mod.FPS_AUTO[0];
+        self.governor = .{};
+        self.set_by_hand = true;
+    }
+
+    fn frameNs(self: *const Quality) u64 {
+        return std.time.ns_per_s / @as(u64, self.fps);
+    }
+
+    fn governed(self: *const Quality) bool {
+        return self.fps_choice == null or self.detail_choice == null;
+    }
+
+    fn fpsCanDrop(self: *const Quality) bool {
+        return self.fps_choice == null and detail_mod.autoFpsLower(self.fps) != null;
+    }
+
+    fn canLower(self: *const Quality, cloud: *const Cloud) bool {
+        return self.fpsCanDrop() or (self.detail_choice == null and cloud.detail != detail_mod.Detail.lowest);
+    }
+
+    fn canRaise(self: *const Quality, cloud: *const Cloud) bool {
+        return (self.detail_choice == null and cloud.detail != .full) or
+            (self.fps_choice == null and detail_mod.autoFpsHigher(self.fps) != null);
+    }
+
+    /// Frames go first: down to 30 a second the rain still shows every step
+    /// it takes, while less detail is there to see.
+    fn lower(self: *Quality, cloud: *Cloud) void {
+        if (self.fpsCanDrop()) {
+            self.fps = detail_mod.autoFpsLower(self.fps).?;
+        } else {
+            cloud.setDetail(cloud.detail.lower());
+        }
+    }
+
+    /// The other way around: the detail comes back before the frames do.
+    fn raise(self: *Quality, cloud: *Cloud) void {
+        if (self.detail_choice == null and cloud.detail != .full) {
+            cloud.setDetail(cloud.detail.higher());
+        } else {
+            self.fps = detail_mod.autoFpsHigher(self.fps).?;
+        }
     }
 };
 
@@ -196,7 +262,7 @@ fn resizeCloud(cloud: *Cloud) void {
     };
 }
 
-fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState, detail: *DetailControl, now: time.Instant) bool {
+fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState, quality: *Quality, now: time.Instant) bool {
     const key = term.getKey();
     if (key == .none) return false;
 
@@ -244,12 +310,28 @@ fn handleInput(cloud: *Cloud, editor: *Editor, notification: *NotificationState,
         .char => |ch| switch (ch) {
             'r' => {
                 restartCloud(cloud);
-                detail.set(cloud, detail.startup);
+                quality.setDetail(cloud, quality.detail_startup);
+                quality.setFps(quality.fps_startup);
             },
             'd', 'D' => {
-                detail.set(cloud, detail_mod.cycle(detail.choice, ch == 'd'));
+                quality.setDetail(cloud, detail_mod.cycle(quality.detail_choice, ch == 'd'));
                 var buf: [64]u8 = undefined;
-                const msg = std.fmt.bufPrint(&buf, " Detail: {s} ", .{detail_mod.choiceName(detail.choice)}) catch return true;
+                const msg = std.fmt.bufPrint(&buf, " Detail: {s} ", .{detail_mod.choiceName(quality.detail_choice)}) catch return true;
+                notification.setMessage(msg, 5, now);
+            },
+            'f', 'F' => {
+                quality.setFps(detail_mod.cycleFps(quality.fps_choice, ch == 'f'));
+                var buf: [64]u8 = undefined;
+                const msg = if (quality.fps_choice) |fps|
+                    std.fmt.bufPrint(&buf, " Frame rate: {d} ", .{fps}) catch return true
+                else
+                    " Frame rate: auto ";
+                notification.setMessage(msg, 5, now);
+            },
+            '+', '=', '-', '_' => {
+                cloud.stepDensity(ch == '+' or ch == '=');
+                var buf: [64]u8 = undefined;
+                const msg = std.fmt.bufPrint(&buf, " Density: {d:.1} ", .{cloud.density}) catch return true;
                 notification.setMessage(msg, 5, now);
             },
             'p', ' ' => cloud.togglePause(),
@@ -310,8 +392,12 @@ fn printHelp(appName: []const u8, env: *const std.process.Environ.Map) noreturn 
     std.debug.print("      --benchmark=SECS   run benchmark for specified seconds\n", .{});
     std.debug.print("      --seed=NUM         set random seed for reproducible results\n", .{});
     std.debug.print("      --no-glitch        disable glitch animation\n", .{});
+    std.debug.print("      --fps=NUM          frame rate: auto, or 5-240 (default: auto)\n", .{});
     std.debug.print("      --detail=LEVEL     shading detail: auto, full, plain, medium, low, flat (default: auto)\n", .{});
-    std.debug.print("                         auto lowers it while the terminal cannot keep up with the rain\n", .{});
+    std.debug.print("                         auto: 60 frames a second and full detail; while the terminal cannot\n", .{});
+    std.debug.print("                         keep up with the rain, first 30 and 20 frames, then less detail\n", .{});
+    std.debug.print("      --density=NUM      how much rain falls, 0.1-1.0 of the usual amount (default: 1.0)\n", .{});
+    std.debug.print("                         less rain is also less work for a slow terminal\n", .{});
     std.debug.print("      --droplets=NUM     set maximum number of droplets (default: based on terminal width)\n", .{});
     std.debug.print("\n", .{});
     var dir_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -333,6 +419,7 @@ pub fn main(init: std.process.Init) !void {
     var usr_color_mode: types.ColorMode = .INVALID;
     var speed: f32 = cloud_mod.DEFAULT_SPEED;
     var fixed_detail: ?detail_mod.Detail = null; // null: chosen while running
+    var fixed_fps: ?u16 = null; // null: chosen while running
     var show_help = false;
     var show_version = false;
     var requested_color: ?types.Color = null;
@@ -343,6 +430,7 @@ pub fn main(init: std.process.Init) !void {
     var seed: ?u64 = null;
     var disable_glitch = false;
     var droplet_count: ?u32 = null;
+    var density: f32 = 1.0;
 
     while (args_iter.next()) |arg| {
         if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help")) {
@@ -515,6 +603,18 @@ pub fn main(init: std.process.Init) !void {
                     std.process.exit(1);
                 };
             }
+        } else if (std.mem.eql(u8, arg, "--fps") or std.mem.startsWith(u8, arg, "--fps=")) {
+            const fps_str = if (std.mem.indexOfScalar(u8, arg, '=')) |eq|
+                arg[eq + 1 ..]
+            else
+                args_iter.next() orelse {
+                    std.debug.print("Error: --fps requires a value\n", .{});
+                    std.process.exit(1);
+                };
+            fixed_fps = detail_mod.parseFps(fps_str) orelse {
+                std.debug.print("Unsupported frame rate specified: {s} (auto, or {d}-{d})\n", .{ fps_str, detail_mod.FPS_MIN, detail_mod.FPS_MAX });
+                std.process.exit(1);
+            };
         } else if (std.mem.eql(u8, arg, "--no-glitch")) {
             disable_glitch = true;
         } else if (std.mem.eql(u8, arg, "--droplets") or std.mem.startsWith(u8, arg, "--droplets=")) {
@@ -526,6 +626,19 @@ pub fn main(init: std.process.Init) !void {
                     std.process.exit(1);
                 };
             droplet_count = try std.fmt.parseInt(u32, droplets_str, 10);
+        } else if (std.mem.eql(u8, arg, "--density") or std.mem.startsWith(u8, arg, "--density=")) {
+            const density_str = if (std.mem.indexOfScalar(u8, arg, '=')) |eq|
+                arg[eq + 1 ..]
+            else
+                args_iter.next() orelse {
+                    std.debug.print("Error: --density requires a value\n", .{});
+                    std.process.exit(1);
+                };
+            density = std.fmt.parseFloat(f32, density_str) catch std.math.nan(f32);
+            if (!(density >= cloud_mod.MIN_DENSITY and density <= cloud_mod.MAX_DENSITY)) {
+                std.debug.print("Unsupported density specified: {s} ({d:.1}-{d:.1})\n", .{ density_str, cloud_mod.MIN_DENSITY, cloud_mod.MAX_DENSITY });
+                std.process.exit(1);
+            }
         }
     }
 
@@ -552,6 +665,7 @@ pub fn main(init: std.process.Init) !void {
     defer cloud.deinit();
 
     cloud.setSpeed(speed);
+    cloud.setDensity(density);
     if (fixed_detail) |level| cloud.detail = level;
     cloud.custom_theme = settings.theme;
 
@@ -618,17 +732,22 @@ pub fn main(init: std.process.Init) !void {
     // Main loop
     var notification = NotificationState{};
     var editor = Editor{ .ascii_borders = use_ascii };
-    var notice_width: usize = 0; // cells of row 0 the notification covers
-    // Detail changes the program makes by itself are announced one row down,
-    // so they never cover the notice for a key pressed at the same moment
+    var notice_width: usize = 0; // cells of its row the notification covers
+    // Changes the program makes by itself are announced on the first row and
+    // the keys on the second, so they never cover each other
     var auto_notice = NotificationState{};
     var auto_notice_width: usize = 0;
     var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
     // A benchmark must draw the same thing on every run
-    var detail = DetailControl{ .choice = fixed_detail, .startup = fixed_detail };
+    var quality = Quality.init(fixed_detail, fixed_fps);
     var write_ns: u64 = 0; // how long the last frame took to reach the terminal
     var governed_speed = cloud.speed;
+    var governed_density = cloud.density;
+    var sheet_shown = false;
+    var start_hint = NotificationState{};
+    var start_hint_shown = false;
+    if (!benchmark_mode) start_hint.setMessage(START_HINT, START_HINT_SECONDS, prev_time);
     var governed_cells = @as(u32, cloud.lines) * cloud.cols;
 
     if (settings.bad_line != 0) {
@@ -640,10 +759,11 @@ pub fn main(init: std.process.Init) !void {
     while (cloud.raining) {
         const cur_time = time.Instant.now(init.io);
 
-        _ = handleInput(&cloud, &editor, &notification, &detail, cur_time);
+        _ = handleInput(&cloud, &editor, &notification, &quality, cur_time);
 
-        // Say how to get out of a pause, since the screen just stands still
-        if (cloud.pause) {
+        // Say how to get out of a pause, since the screen just stands still.
+        // The list of keys says it too, so this is for windows too small for it
+        if (cloud.pause and !cheatsheet.fits()) {
             if (!notification.isActive(cur_time)) {
                 notification.setMessage(PAUSE_NOTICE, PAUSE_NOTICE_SECONDS, cur_time);
                 pause_notice_shown = true;
@@ -657,28 +777,46 @@ pub fn main(init: std.process.Init) !void {
         // Check for terminal resize every frame
         checkTerminalResize(&cloud);
 
-        if (detail.choice == null and !benchmark_mode and !cloud.pause) {
+        if (quality.set_by_hand) {
+            // What the key picked has its own notice, the governor's is out of date
+            quality.set_by_hand = false;
+            auto_notice.message_len = 0;
+        }
+        if (quality.governed() and !benchmark_mode and !cloud.pause) {
             const cells = @as(u32, cloud.lines) * cloud.cols;
-            if (cloud.speed != governed_speed or cells != governed_cells) {
+            if (cloud.speed != governed_speed or cloud.density != governed_density or cells != governed_cells) {
                 governed_speed = cloud.speed;
+                governed_density = cloud.density;
                 governed_cells = cells;
-                detail.governor.loadChanged();
+                quality.governor.loadChanged();
             }
-            if (detail.governor.frame(cur_time.since(prev_time), write_ns, cloud.detail)) |level| {
-                cloud.setDetail(level);
+            const step = quality.governor.frame(cur_time.since(prev_time), write_ns, quality.frameNs(), quality.canLower(&cloud), quality.canRaise(&cloud));
+            if (step) |dir| {
+                if (dir == .lower) quality.lower(&cloud) else quality.raise(&cloud);
+                // Both at once: the changes can come a second apart, and one
+                // notice would cover the other
                 var buf: [64]u8 = undefined;
-                const msg = std.fmt.bufPrint(&buf, " Auto detail: {s} ", .{level.name()}) catch "";
+                const msg = std.fmt.bufPrint(&buf, " Auto: {d} fps, detail {s} ", .{ quality.fps, cloud.detail.name() }) catch "";
                 auto_notice.setMessage(msg, 3, cur_time);
             }
-        } else if (detail.choice != null) {
-            // A level picked by hand has its own notice, this one is out of date
-            auto_notice.message_len = 0;
         }
 
         // Initialize benchmark start time on first frame
         if (benchmark_mode and bench_start_time == null) {
             bench_start_time = cur_time;
         }
+
+        // The keys, for as long as it stands still. The message box takes its place
+        const show_sheet = cloud.pause and !editor.active and cheatsheet.fits();
+        if (sheet_shown and !show_sheet) cloud.force_draw_everything = true; // bring back the rain under it
+        sheet_shown = show_sheet;
+
+        // Its job is done once the pause has been found
+        if (cloud.pause) start_hint.message_len = 0;
+        // A notice for a key takes its place
+        const show_hint = start_hint.isActive(cur_time) and !notification.isActive(cur_time) and term.cols() >= START_HINT.len;
+        if (start_hint_shown and !show_hint) cloud.force_draw_everything = true;
+        start_hint_shown = show_hint;
 
         cloud.rain();
 
@@ -694,9 +832,13 @@ pub fn main(init: std.process.Init) !void {
         const new_auto_width = if (auto_notice_active) auto_notice.getMessage().len else 0;
         if (new_auto_width < auto_notice_width) cloud.force_draw_everything = true;
         auto_notice_width = new_auto_width;
-        if (auto_notice_active) term.printOverlay(1, 0, auto_notice.getMessage());
+        // The first row is for what the program changes by itself, the second
+        // for the keys and the start hint, so neither covers the other
+        const key_row: u16 = if (term.lines() > 1) 1 else 0;
+        if (auto_notice_active) term.printOverlay(0, 0, auto_notice.getMessage());
+        if (show_hint) term.printOverlay(key_row, 0, START_HINT);
         if (notification_active) {
-            term.printOverlay(0, 0, notification.getMessage());
+            term.printOverlay(key_row, 0, notification.getMessage());
         } else if (benchmark_mode) {
             // Benchmark overlay
             const frame_start = time.Instant.now(init.io);
@@ -739,6 +881,9 @@ pub fn main(init: std.process.Init) !void {
         if (editor.active) {
             editor.draw();
             cloud.current_attr = null; // the box changed the terminal attributes
+        } else if (show_sheet) {
+            cheatsheet.draw(use_ascii);
+            cloud.current_attr = null;
         }
 
         const write_start = time.Instant.now(init.io);
@@ -748,7 +893,8 @@ pub fn main(init: std.process.Init) !void {
 
         if (!benchmark_mode) {
             const spent = frame_end.since(cur_time);
-            if (spent < FRAME_NS) time.sleep(init.io, FRAME_NS - spent);
+            const frame_ns = quality.frameNs();
+            if (spent < frame_ns) time.sleep(init.io, frame_ns - spent);
         }
 
         prev_time = cur_time;

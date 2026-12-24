@@ -6,6 +6,7 @@ const types = @import("types.zig");
 const cloud_mod = @import("cloud.zig");
 const controls = @import("controls.zig");
 const config = @import("config.zig");
+const detail_mod = @import("detail.zig");
 const term = @import("term_web.zig");
 const time = @import("time.zig");
 
@@ -14,13 +15,19 @@ pub const KEY_DOWN: u32 = 0x102;
 pub const KEY_RIGHT: u32 = 0x103;
 pub const KEY_LEFT: u32 = 0x104;
 
-const KeyResult = enum(u32) { none, pause, reset, speed, charset, color };
+const KeyResult = enum(u32) { none, pause, reset, speed, charset, color, detail, fps, density };
 
 var cloud: cloud_mod.Cloud = undefined;
 var color: types.Color = .GREEN;
 var charset_name: []const u8 = "mix";
 var color_name: []const u8 = "green";
 var message_buf: [256]u8 = undefined;
+// Nothing lowers these by itself here: a canvas keeps up. They are the user's
+// to set, with the keys or in the URL.
+var detail_startup: detail_mod.Detail = .full;
+/// Frames a second, null for every frame the display shows. The host does the pacing.
+var fps: ?u16 = null;
+var fps_startup: ?u16 = null;
 
 export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, speed: f32) void {
     cloud = cloud_mod.Cloud.init(std.heap.wasm_allocator, .{}, .TRUECOLOR, false);
@@ -33,6 +40,26 @@ export fn neoInit(seed_lo: u32, seed_hi: u32, color_id: u32, charset_id: u32, sp
     if (speed > 0) cloud.setSpeed(speed);
     cloud.color = color;
     cloud.saveStartupSettings() catch return;
+}
+
+/// The detail level to start with and to restart to, by its place in
+/// `detail.Detail`. After `neoInit`.
+export fn neoSetDetail(level: u32) void {
+    detail_startup = std.enums.fromInt(detail_mod.Detail, level) orelse .full;
+    cloud.detail = detail_startup;
+}
+
+/// How much rain falls to start with and to restart to, 1.0 for the usual
+/// amount. After `neoInit`.
+export fn neoSetDensity(density: f32) void {
+    cloud.setDensity(density);
+    cloud.saveStartupSettings() catch return;
+}
+
+/// The frame rate to start with and to restart to, 0 for the display's own.
+export fn neoSetFps(rate: u32) void {
+    fps_startup = if (rate == 0) null else @intCast(std.math.clamp(rate, detail_mod.FPS_MIN, detail_mod.FPS_MAX));
+    fps = fps_startup;
 }
 
 /// The custom color has no settings file here: the host may replace its
@@ -99,7 +126,24 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
             color = cloud.color;
             color_name = controls.colorName(color);
             charset_name = controls.charsetName(cloud.charset);
+            cloud.setDetail(detail_startup);
+            fps = fps_startup;
             break :blk .reset;
+        },
+        'd', 'D' => blk: {
+            // There is no auto to pass through here, the levels go straight around
+            const forward = code == 'd';
+            const wrapped: detail_mod.Detail = if (forward) .full else detail_mod.Detail.lowest;
+            cloud.setDetail(detail_mod.cycle(cloud.detail, forward) orelse wrapped);
+            break :blk .detail;
+        },
+        'f', 'F' => blk: {
+            fps = detail_mod.cycleFps(fps, code == 'f');
+            break :blk .fps;
+        },
+        '+', '=', '-', '_' => blk: {
+            cloud.stepDensity(code == '+' or code == '=');
+            break :blk .density;
         },
         // A page cannot quit, so `q` and Esc pause too
         'p', ' ', 'q', 27 => blk: {
@@ -146,6 +190,23 @@ export fn neoClearRequested() u32 {
 
 export fn neoSpeed() f32 {
     return cloud.speed;
+}
+
+export fn neoDensity() f32 {
+    return cloud.density;
+}
+
+export fn neoDetailNamePtr() [*]const u8 {
+    return cloud.detail.name().ptr;
+}
+
+export fn neoDetailNameLen() u32 {
+    return @intCast(cloud.detail.name().len);
+}
+
+/// Frames a second the host should show, 0 for every frame of the display.
+export fn neoFps() u32 {
+    return fps orelse 0;
 }
 
 export fn neoPaused() u32 {

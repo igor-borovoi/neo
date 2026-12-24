@@ -23,7 +23,10 @@ _neo_zig() {
         --detail)
             COMPREPLY=( $(compgen -W "$details" -- "$cur") )
             return ;;
-        -S|--speed|--seed|--droplets|--benchmark|-m|--message)
+        --fps)
+            COMPREPLY=( $(compgen -W "auto 120 60 30 20" -- "$cur") )
+            return ;;
+        -S|--speed|--seed|--droplets|--density|--benchmark|-m|--message)
             # Expect a value — no completions
             return ;;
     esac
@@ -56,8 +59,8 @@ _neo_zig() {
     esac
 
     local flags="-h --help -V --version -S --speed -c --color --colormode
-                 -m --message -a --async --charset --no-glitch --detail
-                 --seed --droplets --benchmark"
+                 -m --message -a --async --charset --no-glitch --detail --fps
+                 --seed --droplets --density --benchmark"
     COMPREPLY=( $(compgen -W "$flags" -- "$cur") )
 }
 

@@ -51,11 +51,11 @@ _neo-zig() {
     )
 
     details=(
-        'auto:lower it while the terminal cannot keep up (default)'
+        'auto:lower it while the terminal cannot keep up, after the frame rate (default)'
         'full:the whole gradient, with bold'
-        'plain:no bold'
-        'medium:no bold, half of the gradient steps'
-        'low:no bold, a quarter of the gradient steps'
+        'plain:brighter instead of bold'
+        'medium:brighter instead of bold, half of the gradient steps'
+        'low:brighter instead of bold, a quarter of the gradient steps'
         'flat:no bold, one color and the head'
     )
 
@@ -70,6 +70,8 @@ _neo-zig() {
         '--charset=[character set]:charset:->charset' \
         '--no-glitch[disable glitch animation]' \
         '--detail=[shading detail]:level:->detail' \
+        '--fps=[frame rate, auto or 5-240]:rate:(auto 120 60 30 20)' \
+        '--density=[how much rain falls, 0.1-1.0]:share (number)' \
         '--seed=[random seed for reproducible output]:seed (integer)' \
         '--droplets=[maximum number of droplets]:count (integer)' \
         '--benchmark=[run benchmark for N seconds]:seconds'

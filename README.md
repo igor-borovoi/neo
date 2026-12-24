@@ -159,7 +159,7 @@ python3 -m http.server -d zig-out/web 8000
 # open http://localhost:8000
 ```
 
-No ncurses needed for this target; a small JS host (`web/neo.js`) drives the frame loop, draws the cell updates emitted by the wasm module, and forwards keyboard input. All interactive controls work in the browser (pause, reset, speed, charset and color cycling).
+No ncurses needed for this target; a small JS host (`web/neo.js`) drives the frame loop, draws the cell updates emitted by the wasm module, and forwards keyboard input. All interactive controls work in the browser (pause, reset, speed, charset, color, detail and frame rate cycling).
 
 Options are passed via URL query parameters:
 
@@ -171,6 +171,9 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 - `colors`, `message-color` - the custom color's own colors, as hex without the `#`: `?colors=0b3d2e,19d38f,ffffff&message-color=ffd166` (`message-color=gradient` shades the letters like the rain)
 - `charset` - mix, katakana, ascii, extended, english, digits, punc, cyrillic, greek, arabic, hebrew, devanagari, braille, runic, binary, hex
 - `speed` - fall speed (1-100, default 20)
+- `density` - how much rain falls, 0.1-1.0 of the usual amount (default 1.0)
+- `detail` - shading detail: full (default), plain, medium, low, flat
+- `fps` - frames a second, 5-240 (default: the display's own rate)
 - `message` - text revealed in the rain, e.g. `message=WAKE+UP+NEO` or `message={time}`
 - `seed` - random seed for reproducible rain
 
@@ -246,8 +249,14 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 # Limit droplets per column
 ./zig-out/bin/neo-zig --droplets=2
 
-# Lighter shading for a slow terminal (auto, the default, lowers it only while the terminal is behind)
+# Fewer frames or lighter shading for a slow terminal. Both are auto by default:
+# 60 frames a second and full detail, and while the terminal is behind, first
+# 30 and 20 frames, then less detail
+./zig-out/bin/neo-zig --fps=30
 ./zig-out/bin/neo-zig --detail=low
+
+# Thinner rain, which is also less work for the terminal
+./zig-out/bin/neo-zig --density=0.5
 
 # Combine options
 ./zig-out/bin/neo-zig --color=gold --charset=katakana --async -S=30
@@ -278,13 +287,15 @@ The browser version has no settings file: it shows the same default colors, and 
 - `q` - Quit (in the browser it pauses instead)
 - `ESC` - Same as `q`
 - `Space` - Pause/Resume, same as `p`
-- `p` - Pause/Resume
-- `r` - Restart with the original settings (speed, colors, charset and message)
+- `p` - Pause/Resume. While paused, a box in the middle of the screen lists the keys
+- `r` - Restart with the original settings (speed, density, colors, charset and message)
 - `Enter` - Add or edit the message (`Enter` shows it, `Esc` cancels, empty text removes it)
 - `↑` / `↓` - Increase/decrease speed
 - `←` / `→` - Cycle through charsets
 - `c` / `Shift+C` - Next/previous color
-- `d` / `Shift+D` - Next/previous shading detail: auto, full, plain, medium, low, flat (terminal only)
+- `+` / `-` - More/less rain (density, 0.1-1.0)
+- `d` / `Shift+D` - Next/previous shading detail: auto, full, plain, medium, low, flat (the browser has no auto)
+- `f` / `Shift+F` - Next/previous frame rate: auto, 120, 60, 30, 20 (in the browser auto is the display's own rate)
 
 ### All Options
 
@@ -300,7 +311,9 @@ The browser version has no settings file: it shows the same default colors, and 
     --benchmark=SECS   Run in benchmark mode for N seconds
     --seed=NUM         Set random seed for reproducible runs
     --no-glitch        Disable glitch animation
+    --fps=NUM          Frame rate: auto, or 5-240 (default: auto)
     --detail=LEVEL     Shading detail: auto, full, plain, medium, low, flat (default: auto)
+    --density=NUM      How much rain falls, 0.1-1.0 of the usual amount (default: 1.0)
     --droplets=NUM     Set max droplets per column (default: 3)
 ```
 

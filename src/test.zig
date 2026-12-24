@@ -106,6 +106,41 @@ pub fn main(init: std.process.Init) !void {
     if (!seen[0] or !seen[1]) @panic("getChar does not reach the whole charset");
     std.debug.print("getChar coverage test passed!\n", .{});
 
+    // Every character must take exactly one cell and stay in it. The half-width
+    // voiced sound marks do not: some terminals join them onto the cell before
+    for ([_]types.Charset{ .MIX, .KATAKANA, .CYRILLIC, .GREEK, .BRAILLE, .ARABIC, .HEBREW, .DEVANAGARI, .RUNIC }) |set| {
+        cloud.setCharset(set);
+        for (cloud.char_pool.items) |entry| {
+            const cp = entry.codepoint;
+            const joins = cp == 0xFF9E or cp == 0xFF9F or (cp >= 0x0300 and cp <= 0x036F) or
+                (cp >= 0x0591 and cp <= 0x05C7) or (cp >= 0x064B and cp <= 0x065F) or
+                (cp >= 0x0900 and cp <= 0x0903) or (cp >= 0x093A and cp <= 0x094F and cp != 0x093D);
+            if (joins) @panic("a charset holds a character that joins onto the one before it");
+        }
+    }
+    std.debug.print("charset cells test passed!\n", .{});
+
+    // Density: clamped, stepped in whole tenths, less of it starts fewer streams
+    cloud.lines = 24;
+    cloud.cols = 80;
+    cloud.setDensity(1.0);
+    const full_rate = cloud.droplets_per_sec;
+    cloud.setDensity(0.5);
+    if (!(cloud.droplets_per_sec < full_rate * 0.5)) @panic("half density does not thin the rain");
+    try cloud.saveStartupSettings();
+    cloud.stepDensity(false);
+    if (@abs(cloud.density - 0.4) > 0.001) @panic("density step down");
+    for (0..20) |_| cloud.stepDensity(false);
+    if (cloud.density != cloud_mod.MIN_DENSITY) @panic("density lower bound");
+    for (0..20) |_| cloud.stepDensity(true);
+    if (cloud.density != cloud_mod.MAX_DENSITY) @panic("density upper bound");
+    if (@abs(cloud.droplets_per_sec - full_rate) > 0.001) @panic("full density changes the spawn rate");
+    // (`restart` itself needs a terminal: the wasm build is checked for that)
+    if (@abs(cloud.startup.density - 0.5) > 0.001) @panic("the launch density is not kept for restart");
+    cloud.setDensity(1.0);
+    try cloud.saveStartupSettings();
+    std.debug.print("density test passed!\n", .{});
+
     // No two charsets may produce the same characters (some once fell back to ASCII)
     var pools: [controls.CHARSET_CYCLE.len][types.CHAR_POOL_SIZE]u21 = undefined;
     for (controls.CHARSET_CYCLE, 0..) |charset, i| {
@@ -245,9 +280,10 @@ pub fn main(init: std.process.Init) !void {
     if (editor.handleKey(.{ .char = '\n' }) != .submitted or editor.active) @panic("editor did not submit");
     std.debug.print("editor test passed!\n", .{});
 
-    // Detail: fewer gradient steps at each level, never the head's pair; and the governor lowers the level for a terminal that is
-    // behind, raises it again once it keeps up, and waits longer after a
-    // raise that did not hold
+    // Detail: fewer gradient steps at each level, never the head's pair. The
+    // governor lowers for a terminal that is behind, raises again once it
+    // keeps up with room to spare, and waits longer after a raise that did
+    // not hold
     const detail = @import("detail.zig");
     const Detail = detail.Detail;
     const used = struct {
@@ -269,40 +305,101 @@ pub fn main(init: std.process.Init) !void {
     }
     if (Detail.low.pair(16, 15) != 16 or Detail.flat.pair(0, 15) != 0) @panic("detail changed a pair outside the gradient");
     if (Detail.medium.pair(1, 2) != 1) @panic("detail changed a palette too small to reduce");
+    // Below full, what was bold is brighter instead: by a sixth of its own
+    // brightness (so not at all in a dim tail), within the range, onto a pair
+    // the level uses; flat and full leave it alone
+    if (Detail.plain.streamPair(5, true, 15) != 5 or Detail.plain.streamPair(7, true, 15) != 8 or
+        Detail.plain.streamPair(13, true, 15) != 15 or Detail.plain.streamPair(7, false, 15) != 7 or
+        Detail.plain.streamPair(15, true, 15) != 15 or Detail.medium.streamPair(8, true, 15) != 10 or
+        Detail.medium.streamPair(8, false, 15) != 8 or Detail.low.streamPair(12, true, 15) != 15 or
+        Detail.flat.streamPair(5, true, 15) != Detail.flat.streamPair(5, false, 15) or
+        Detail.full.streamPair(5, true, 15) != 5 or Detail.plain.streamPair(16, true, 15) != 16 or
+        Detail.plain.streamPair(1, true, 2) != 1)
+    {
+        @panic("bold does not turn into brightness below full detail");
+    }
     if (Detail.parse("medium") != .medium or Detail.parse("auto") != null) @panic("detail names are wrong");
 
     const sec = std.time.ns_per_s;
-    const frame_ns = sec / 100;
-    const run = struct {
-        /// Feeds `seconds` of frames, `busy` of each spent writing; returns the level reached
-        fn run(gov: *detail.Governor, start: Detail, seconds: usize, busy: u64) Detail {
-            var level = start;
-            for (0..seconds * 100) |_| {
-                if (gov.frame(frame_ns, busy, level)) |next| level = next;
+    const target_ns = sec / 100;
+    const Feed = struct {
+        gov: detail.Governor = .{},
+        lowered: u32 = 0,
+        raised: u32 = 0,
+
+        /// Feeds `seconds` of frames that each took `frame_ns`, `write_ns` of it writing
+        fn run(self: *@This(), seconds: u64, frame_ns: u64, write_ns: u64) void {
+            self.lowered = 0;
+            self.raised = 0;
+            for (0..seconds * sec / frame_ns) |_| {
+                if (self.gov.frame(frame_ns, write_ns, target_ns, true, true)) |step| switch (step) {
+                    .lower => self.lowered += 1,
+                    .raise => self.raised += 1,
+                };
             }
-            return level;
         }
-    }.run;
-    var gov = detail.Governor{};
-    if (run(&gov, .full, 120, frame_ns / 20) != .full) @panic("governor lowered the detail of a terminal that keeps up");
-    if (run(&gov, .full, 1, frame_ns) != .full) @panic("governor reacted to one slow second");
-    if (run(&gov, .full, 1, frame_ns / 20) != .full) @panic("governor did not forget one slow second");
-    if (run(&gov, .full, 2, frame_ns) != .plain) @panic("governor did not lower the detail");
-    if (run(&gov, .plain, 60, frame_ns) != Detail.lowest) @panic("governor did not reach the lowest detail");
-    if (run(&gov, .flat, 9, frame_ns / 20) != .flat) @panic("governor raised the detail too soon");
-    if (run(&gov, .flat, 1, frame_ns / 20) != .low) @panic("governor did not raise the detail");
+    };
+    var feed = Feed{};
+    // Busy nine tenths of the time, but every frame on time: nothing to lower, no room to raise
+    feed.run(120, target_ns, target_ns * 9 / 10);
+    if (feed.lowered != 0 or feed.raised != 0) @panic("governor changed something for a terminal that just keeps up");
+    // Writes that take twice the frame time: the terminal is behind
+    const calm = target_ns / 20;
+    feed.run(1, 2 * target_ns, 2 * target_ns);
+    if (feed.lowered != 0) @panic("governor reacted to one slow second");
+    feed.run(1, target_ns, target_ns / 2);
+    feed.run(1, 2 * target_ns, 2 * target_ns);
+    if (feed.lowered != 0) @panic("governor did not forget one slow second");
+    feed.run(1, 2 * target_ns, 2 * target_ns);
+    if (feed.lowered != 1) @panic("governor did not lower after two slow seconds");
+    feed.run(3, 2 * target_ns, 2 * target_ns);
+    if (feed.lowered != 3) @panic("governor did not keep lowering while behind");
+    feed.run(9, target_ns, calm);
+    if (feed.raised != 0) @panic("governor raised too soon");
+    feed.run(1, target_ns, calm);
+    if (feed.raised != 1) @panic("governor did not raise");
     // The raise did not hold: back down, and twice as long until the next try
-    if (run(&gov, .low, 2, frame_ns) != .flat) @panic("governor did not take back a raise");
-    if (run(&gov, .flat, 19, frame_ns / 20) != .flat) @panic("governor did not wait longer after a failed raise");
-    if (run(&gov, .flat, 1, frame_ns / 20) != .low) @panic("governor gave up raising");
-    gov.loadChanged();
-    if (run(&gov, .low, 10, frame_ns / 20) != .medium) @panic("governor kept waiting after the load changed");
+    feed.run(2, 2 * target_ns, 2 * target_ns);
+    if (feed.lowered == 0) @panic("governor did not take back a raise");
+    feed.run(19, target_ns, calm);
+    if (feed.raised != 0) @panic("governor did not wait longer after a failed raise");
+    feed.run(1, target_ns, calm);
+    if (feed.raised != 1) @panic("governor gave up raising");
+    feed.gov.loadChanged();
+    feed.run(10, target_ns, calm);
+    if (feed.raised != 1) @panic("governor kept waiting after the load changed");
+    // Nothing left to lower or to raise
+    var gov = detail.Governor{};
+    for (0..500) |_| if (gov.frame(2 * target_ns, 2 * target_ns, target_ns, false, true) != null) @panic("governor lowered below the lowest");
+    gov = .{};
+    for (0..2000) |_| if (gov.frame(target_ns, calm, target_ns, true, false) != null) @panic("governor raised above the highest");
     // One write that blocks for seconds counts as that many slow seconds
     gov = .{};
-    if (gov.frame(3 * sec, 3 * sec, .full) != .plain) @panic("governor missed a long blocked frame");
+    if (gov.frame(3 * sec, 3 * sec, target_ns, true, true) != .lower) @panic("governor missed a long blocked frame");
     // A stopped process is not a slow terminal
     gov = .{};
-    if (gov.frame(3600 * sec, 3600 * sec, .full) != null) @panic("governor took a suspend for a slow terminal");
+    if (gov.frame(3600 * sec, 3600 * sec, target_ns, true, true) != null) @panic("governor took a suspend for a slow terminal");
+
+    // Frame rate: "auto" or a number in range; the `f` key goes around auto,
+    // 120, 60, 30, 20, and a rate in between moves to the next step
+    if (detail.parseFps("auto") == null or detail.parseFps("auto").? != null) @panic("fps auto was not read");
+    if (detail.parseFps("30").? != 30 or detail.parseFps("0") != null or detail.parseFps("999") != null or detail.parseFps("x") != null) @panic("fps was not read");
+    if (detail.autoFpsLower(60) != 30 or detail.autoFpsLower(30) != 20 or detail.autoFpsLower(20) != null or
+        detail.autoFpsHigher(20) != 30 or detail.autoFpsHigher(30) != 60 or detail.autoFpsHigher(60) != null)
+    {
+        @panic("the automatic frame rates do not step");
+    }
+    var fps: ?u16 = null;
+    for ([_]?u16{ 120, 60, 30, 20, null }) |want| {
+        fps = detail.cycleFps(fps, true);
+        if (fps != want) @panic("fps does not cycle forward");
+    }
+    for ([_]?u16{ 20, 30, 60, 120, null }) |want| {
+        fps = detail.cycleFps(fps, false);
+        if (fps != want) @panic("fps does not cycle backward");
+    }
+    if (detail.cycleFps(45, true) != 30 or detail.cycleFps(45, false) != 60 or detail.cycleFps(10, true) != null or detail.cycleFps(240, false) != null) @panic("fps between the steps does not cycle");
+
     // The `d` key goes around: auto, full ... flat, auto; Shift+D the other way
     var choice: ?Detail = null;
     for ([_]?Detail{ .full, .plain, .medium, .low, .flat, null }) |want| {

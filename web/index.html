@@ -18,24 +18,16 @@
     }
     #notification {
       position: fixed;
-      top: 0;
+      /* The second line, as in the terminal, where the first is kept for
+         changes the program makes by itself */
+      top: 24px;
       left: 0;
       padding: 2px 8px;
-      font: bold 16px Menlo, Monaco, Consolas, monospace;
+      font: bold 16px/20px Menlo, Monaco, Consolas, monospace;
       background: var(--hud);
       color: #000;
       display: none;
       white-space: pre;
-    }
-    #hint {
-      position: fixed;
-      right: 12px;
-      bottom: 10px;
-      font: 13px Menlo, Monaco, Consolas, monospace;
-      color: var(--hud);
-      opacity: 0.8;
-      transition: opacity 2s;
-      pointer-events: none;
     }
     #editor {
       position: fixed;
@@ -52,6 +44,35 @@
       font: 16px Menlo, Monaco, Consolas, monospace;
       display: none;
     }
+    #keys {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      margin: 0;
+      padding: 14px 18px 12px;
+      border: 1px solid var(--hud);
+      background: #000;
+      color: var(--hud);
+      font: 16px Menlo, Monaco, Consolas, monospace;
+      display: none;
+    }
+    #keys .title {
+      position: absolute;
+      top: -9px;
+      left: 12px;
+      padding: 0 8px;
+      background: #000;
+      font-size: 13px;
+    }
+    #keys dl {
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 4px 24px;
+      margin: 0;
+      white-space: nowrap;
+    }
+    #keys dd { margin: 0; }
     #editor span {
       position: absolute;
       left: 12px;
@@ -86,7 +107,20 @@
 <body>
   <canvas id="screen"></canvas>
   <div id="notification"></div>
-  <div id="hint">space / esc pause &middot; r reset &middot; &uarr;&darr; speed &middot; &larr;&rarr; charset &middot; c / shift+c color &middot; enter message</div>
+  <div id="keys">
+    <span class="title">Keys</span>
+    <dl>
+      <dt>Space, p, q, Esc</dt><dd>resume (paused)</dd>
+      <dt>&uarr;, &darr;</dt><dd>speed</dd>
+      <dt>&larr;, &rarr;</dt><dd>charset</dd>
+      <dt>c, C</dt><dd>color</dd>
+      <dt>+, -</dt><dd>density</dd>
+      <dt>d, D</dt><dd>shading detail</dd>
+      <dt>f, F</dt><dd>frame rate</dd>
+      <dt>Enter</dt><dd>message</dd>
+      <dt>r</dt><dd>restart as loaded</dd>
+    </dl>
+  </div>
   <form id="editor" autocomplete="off">
     <span class="title">Message</span>
     <input id="editor-input" maxlength="256" aria-label="Message" spellcheck="false">

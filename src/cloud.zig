@@ -14,9 +14,19 @@ pub const DEFAULT_SPEED: f32 = 20.0;
 /// Top droplet fall rate (chars/sec) per unit of speed: 20 -> 5, 100 -> 25.
 const CHARS_PER_SEC_PER_SPEED: f32 = 0.25;
 const SPEED_STEP: f32 = 1.0;
+/// How much rain there is, as a share of the usual amount. The usual amount
+/// is all the columns can take, so there is nothing above it.
+pub const MIN_DENSITY: f32 = 0.1;
+pub const MAX_DENSITY: f32 = 1.0;
+const DENSITY_STEP: f32 = 0.1;
+/// Streams are started far more often than columns come free, so the spawn
+/// rate has to fall a long way before the screen thins. Squared, the screen
+/// fills roughly in step with the setting (0.5 is a little over half the rain).
+const DENSITY_CURVE: f32 = 2.0;
 
 const StartupSettings = struct {
     speed: f32 = DEFAULT_SPEED,
+    density: f32 = 1.0,
     color: types.Color = .GREEN,
     charset: types.Charset = .MIX,
     message: std.ArrayList(u8) = .empty,
@@ -38,6 +48,8 @@ pub const Cloud = struct {
     glitch_map: std.ArrayList(bool),
     color_pair_map: std.ArrayList(c_int),
     droplet_density: f32 = 1.0,
+    /// The user's multiplier on top of it (`--density`, `+` and `-` keys)
+    density: f32 = 1.0,
     droplets_per_sec: f32 = 5.0,
     col_stat: std.ArrayList(types.ColumnStatus),
     current_attr: ?types.CharAttr = null,
@@ -234,6 +246,7 @@ pub const Cloud = struct {
         self.col_stat = std.ArrayList(types.ColumnStatus).initCapacity(allocator, 0) catch @panic("OOM");
         self.message = .{};
         self.startup = .{};
+        self.density = 1.0; // `init` fills a struct whose defaults were not applied
         self.usr_colors = std.ArrayList(types.ColorContent).initCapacity(allocator, 0) catch @panic("OOM");
         self.custom_theme = .{};
         self.letter_pair = 0;
@@ -560,6 +573,7 @@ pub const Cloud = struct {
     /// Remember the current settings as the ones `restart` goes back to.
     pub fn saveStartupSettings(self: *Cloud) !void {
         self.startup.speed = self.speed;
+        self.startup.density = self.density;
         self.startup.color = self.color;
         self.startup.charset = self.charset;
         self.startup.message.clearRetainingCapacity();
@@ -569,6 +583,7 @@ pub const Cloud = struct {
     /// Start over as launched, undoing changes made with the keys.
     pub fn restart(self: *Cloud) !void {
         self.setSpeed(self.startup.speed);
+        self.setDensity(self.startup.density);
         self.charset = self.startup.charset;
         try self.setMessage(self.startup.message.items);
         try self.reset();
@@ -634,7 +649,21 @@ pub const Cloud = struct {
     /// Formula: cols * density / (lines / chars_per_sec)
     fn updateSpawnRate(self: *Cloud) void {
         const time_to_fill_screen = @as(f32, @floatFromInt(self.lines)) / self.chars_per_sec;
-        self.droplets_per_sec = @as(f32, @floatFromInt(self.cols)) * self.droplet_density / time_to_fill_screen;
+        self.droplets_per_sec = @as(f32, @floatFromInt(self.cols)) * self.droplet_density * std.math.pow(f32, self.density, DENSITY_CURVE) / time_to_fill_screen;
+    }
+
+    /// Set how much rain falls, 1.0 being the usual rain (clamped to
+    /// MIN_DENSITY..MAX_DENSITY). Streams already falling are left alone, so
+    /// the change shows as they are replaced.
+    pub fn setDensity(self: *Cloud, new_density: f32) void {
+        self.density = std.math.clamp(new_density, MIN_DENSITY, MAX_DENSITY);
+        self.updateSpawnRate();
+    }
+
+    /// A step up or down, kept on whole tenths
+    pub fn stepDensity(self: *Cloud, up: bool) void {
+        const tenths = @round(self.density / DENSITY_STEP) + @as(f32, if (up) 1 else -1);
+        self.setDensity(tenths * DENSITY_STEP);
     }
 
     /// Set the fall speed (clamped to MIN_SPEED..MAX_SPEED). Droplets already
@@ -843,7 +872,11 @@ pub const Cloud = struct {
         },
         // Round/curved shapes
         .{
-            .katakana = &[_]u21{ 0xFF9B, 0xFF66, 0xFF7A, 0xFF75, 0xFF9E },
+            // Not U+FF9E or U+FF9F, the voiced sound marks: terminals that
+            // follow Unicode's grapheme rules (kitty) join them onto the cell
+            // to the left and leave the cursor where it was, so everything
+            // ncurses writes next lands a column off and is never erased
+            .katakana = &[_]u21{ 0xFF9B, 0xFF66, 0xFF7A, 0xFF75, 0xFF96 },
             .cyrillic = &[_]u21{ 0x0444, 0x041E, 0x043E, 0x0424, 0x0421 },
             .braille = &[_]u21{ 0x28DF, 0x28FF, 0x28BF, 0x28F7, 0x28EF },
             .ascii = &[_]u21{ '@', 'c', 'Q', '0', 'O', 'G', 'o', 'C' },
@@ -1802,9 +1835,9 @@ pub const Cloud = struct {
         }
 
         if (self.detail != .full) {
-            attr.is_bold = false;
             // The head and the tail keep their own pairs
-            if (ct == .MIDDLE) attr.color_pair = self.detail.pair(attr.color_pair, self.num_color_pairs - 1);
+            if (ct == .MIDDLE) attr.color_pair = self.detail.streamPair(attr.color_pair, attr.is_bold, self.num_color_pairs - 1);
+            attr.is_bold = false;
         }
 
         switch (self.messageState(line, col)) {

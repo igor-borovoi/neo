@@ -10,6 +10,9 @@ const COLOR_IDS = {
   vaporwave: 14, gray: 15, custom: 16,
 };
 
+// Mirrors detail.Detail enum order
+const DETAIL_IDS = { full: 0, plain: 1, medium: 2, low: 3, flat: 4 };
+
 // Mirrors types.Charset enum values
 const CHARSET_IDS = {
   english: 0x1, digits: 0x2, punc: 0x4, ascii: 0x7, extended: 0xE,
@@ -24,9 +27,9 @@ const FONT_PX = 18;
 const canvas = document.getElementById("screen");
 const ctx = canvas.getContext("2d");
 const notification = document.getElementById("notification");
-const hint = document.getElementById("hint");
 const editor = document.getElementById("editor");
 const editorInput = document.getElementById("editor-input");
+const keys = document.getElementById("keys");
 
 let wasm = null;
 // Cell size in whole device pixels, so neighboring cells never share a pixel
@@ -36,6 +39,9 @@ let fontPx = FONT_PX;
 let cols = 0;
 let lines = 0;
 let notifyTimer = 0;
+// Frames a second, 0 for every frame the display shows
+let fpsCap = 0;
+let lastFrame = -Infinity;
 
 // Glyphs are drawn once into cell-sized atlas tiles and copied from there. Tiles
 // clip glyphs wider than a cell (common with fallback fonts), which would
@@ -81,6 +87,13 @@ async function main() {
   }
 
   wasm.neoInit(seed[0], seed[1], colorId, charsetId, speed);
+  // Anything that is not a number leaves the usual amount of rain
+  const density = parseFloat(params.get("density"));
+  if (density > 0) wasm.neoSetDensity(density);
+  wasm.neoSetDetail(DETAIL_IDS[params.get("detail")] ?? DETAIL_IDS.full);
+  // "auto" and anything that is not a number leave the display's own rate
+  wasm.neoSetFps(parseInt(params.get("fps"), 10) || 0);
+  fpsCap = wasm.neoFps();
   if (hasCustom) {
     wasm.neoCustomClear();
     for (const rgb of customColors) wasm.neoCustomAdd(rgb);
@@ -104,7 +117,7 @@ async function main() {
     closeEditor(false);
   });
   editorInput.addEventListener("blur", () => closeEditor(false));
-  setTimeout(() => { hint.style.opacity = "0"; }, 6000);
+  notify(" Space: pause and list the keys ", 6000);
   watchForChanges();
   requestAnimationFrame(loop);
 }
@@ -169,6 +182,10 @@ function syncLocalTime() {
 
 function loop(now) {
   requestAnimationFrame(loop);
+  // Display frames come a little early or late: the millisecond of slack
+  // keeps 30 a second on a 60 Hz display at every other frame
+  if (fpsCap > 0 && now - lastFrame < 1000 / fpsCap - 1) return;
+  lastFrame = now;
   syncLocalTime();
   const words = wasm.neoFrame(now);
   if (wasm.neoClearRequested()) {
@@ -230,6 +247,7 @@ function writeMessage(text) {
 function openEditor() {
   editorInput.value = message;
   editor.style.display = "block";
+  syncKeys();
   editorInput.focus();
   editorInput.select();
 }
@@ -238,10 +256,18 @@ function closeEditor(save) {
   if (editor.style.display !== "block") return;
   editor.style.display = "none"; // before blur, whose handler calls this again
   editorInput.blur();
-  if (!save) return;
-  message = editorInput.value;
-  wasm.neoShowMessage(writeMessage(message), performance.now());
-  hideNotification();
+  if (save) {
+    message = editorInput.value;
+    wasm.neoShowMessage(writeMessage(message), performance.now()); // ends a pause
+    hideNotification();
+  }
+  syncKeys();
+}
+
+// The list of keys is up while the rain is paused, unless the message box is
+function syncKeys() {
+  const show = wasm.neoPaused() && editor.style.display !== "block";
+  keys.style.display = show ? "block" : "none";
 }
 
 function onKey(e) {
@@ -267,8 +293,7 @@ function onKey(e) {
   const result = wasm.neoOnKey(code, performance.now());
   switch (result) {
     case 1:
-      if (wasm.neoPaused()) notify(" Paused - press Space to resume ", 0);
-      else hideNotification();
+      hideNotification(); // the list of keys says how to resume
       break;
     case 2: // restarted with the settings from the URL
       message = startupMessage;
@@ -277,7 +302,12 @@ function onKey(e) {
     case 3: notify(" Speed: " + Math.round(wasm.neoSpeed()) + " "); break;
     case 4: notify(" Charset: " + wasmString(wasm.neoCharsetNamePtr(), wasm.neoCharsetNameLen()) + " "); break;
     case 5: notify(" Color: " + wasmString(wasm.neoColorNamePtr(), wasm.neoColorNameLen()) + " "); break;
+    case 6: notify(" Detail: " + wasmString(wasm.neoDetailNamePtr(), wasm.neoDetailNameLen()) + " "); break;
+    case 7: notify(" Frame rate: " + (wasm.neoFps() || "auto") + " "); break;
+    case 8: notify(" Density: " + wasm.neoDensity().toFixed(1) + " "); break;
   }
+  syncKeys();
+  fpsCap = wasm.neoFps(); // `f` changes it, `r` restores it
   if (result === 0) return;
   e.preventDefault();
   syncHudColor();
