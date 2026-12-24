@@ -1,3 +1,13 @@
+neo-zig 0.9.12 - Dec 24, 2026
+    - Smoother rain in terminals that are slow to draw it, Terminal.app on
+      macOS for one: while the terminal cannot keep up, the shading is
+      reduced (bold first, then gradient steps), and it comes back once
+      the terminal keeps up again
+    - New option --detail=LEVEL (auto, full, plain, medium, low, flat)
+      sets the shading by hand; auto is the default
+    - The frame rate is capped at 120, which more than halves the CPU use
+      at high speeds
+
 neo-zig 0.9.11 - Dec 19, 2026
     - The "theme" color is now "custom": its colors are hex values in a
       settings file, config.toml, written on the first run to
