@@ -36,7 +36,7 @@ jobs:
 
       - name: Install Zig
         run: |
-          ZIG_VERSION=0.16.0
+          ZIG_VERSION=0.17.1
           OS=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')
           ARCH=$(uname -m | sed 's/arm64/aarch64/')
           curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${ARCH}-${OS}-${ZIG_VERSION}.tar.xz" \
@@ -49,7 +49,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libncursesw5-dev
 
       - name: Build
-        run: zig build -Doptimize=ReleaseFast ${{ matrix.build-args }}
+        run: zig build -Doptimize=fast ${{ matrix.build-args }}
 
       - name: Stage binary
         run: |
@@ -122,23 +122,20 @@ jobs:
 
       - name: Install Zig
         run: |
-          ZIG_VERSION=0.16.0
+          ZIG_VERSION=0.17.1
           curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-macos-${ZIG_VERSION}.tar.xz" \
             | tar -xJ
           sudo mv "zig-aarch64-macos-${ZIG_VERSION}" /usr/local/zig
           echo "/usr/local/zig" >> "$GITHUB_PATH"
 
       - name: Build
-        # `zig build` targets the runner's own macOS version, which locks out
-        # everyone on an older one. With an explicit target Zig no longer finds
-        # Apple's SDK by itself, so compile directly and pass its paths.
+        # A plain `zig build` targets the runner's own macOS version, which
+        # locks out everyone on an older one. With an explicit target Zig no
+        # longer finds Apple's SDK by itself; -Dmacos-sdk passes its paths.
         run: |
           SDK="$(xcrun --show-sdk-path)"
-          mkdir -p zig-out/bin
-          zig build-exe -OReleaseFast -target aarch64-macos.11.0 -mcpu baseline \
-            -Mroot=src/main.zig -lc -lncurses --name neo-zig \
-            --sysroot "$SDK" -L /usr/lib -I "$SDK/usr/include" \
-            -femit-bin=zig-out/bin/neo-zig
+          zig build -Doptimize=fast -Dtarget=aarch64-macos.11.0 -Dcpu=baseline \
+            -Dmacos-sdk="$SDK"
 
       - name: Check the binary
         run: |

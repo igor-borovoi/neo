@@ -1,9 +1,5 @@
 const std = @import("std");
-const c = @cImport({
-    @cDefine("_XOPEN_SOURCE_EXTENDED", "1");
-    @cInclude("ncurses.h");
-    @cInclude("locale.h");
-});
+const c = @import("c");
 
 const builtin = @import("builtin");
 const types = @import("types.zig");
@@ -46,11 +42,9 @@ pub fn initTerm(usr_color_mode: types.ColorMode) types.ColorMode {
 /// the problem has only been seen with Apple's copy, so this is limited to
 /// macOS.
 fn disableRepeatChar() void {
-    // Comptime branch: term.h is only imported when building for macOS
+    // Comptime branch: the "c_term" module only exists when building for macOS
     if (builtin.os.tag == .macos) {
-        const t = @cImport({
-            @cInclude("term.h");
-        });
+        const t = @import("c_term");
         const repeat_char_index = 121; // `repeat_char` in term.h
         const term = t.cur_term orelse return;
         if (term.*.type.num_Strings > repeat_char_index) {

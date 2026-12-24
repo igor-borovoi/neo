@@ -940,10 +940,10 @@ pub fn main(init: std.process.Init) !void {
         const printRow = struct {
             fn printRow(fba: *std.heap.FixedBufferAllocator, comptime fmt: []const u8, args: anytype) void {
                 fba.end_index = 0; // Reset buffer for each row
-                const content = std.fmt.allocPrint(fba.allocator(), fmt, args) catch return;
+                const content = fba.allocator().print(fmt, args) catch return;
                 const content_len = std.unicode.utf8CountCodepoints(content) catch content.len;
                 const padding = if (content_len < 58) 58 - content_len else 0;
-                const spaces = " " ** 80;
+                const spaces: [80]u8 = @splat(' ');
                 std.debug.print("║{s}{s}║\n", .{ content, spaces[0..padding] });
             }
         }.printRow;

@@ -22,11 +22,11 @@ pub const Charset = enum(u32) {
 };
 
 pub fn bitAnd(lhs: Charset, rhs: Charset) Charset {
-    return @enumFromInt(@intFromEnum(lhs) & @intFromEnum(rhs));
+    return @fromBackingInt(@intCast(@backingInt(lhs) & @backingInt(rhs)));
 }
 
 pub fn isNone(input: Charset) bool {
-    return @intFromEnum(input) == 0;
+    return @backingInt(input) == 0;
 }
 
 pub const Color = enum(u32) {

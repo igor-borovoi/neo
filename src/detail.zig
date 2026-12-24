@@ -35,11 +35,11 @@ pub const Detail = enum(u8) {
     }
 
     pub fn lower(self: Detail) Detail {
-        return if (self == lowest) self else @enumFromInt(@intFromEnum(self) + 1);
+        return if (self == lowest) self else @fromBackingInt(@intCast(@backingInt(self) + 1));
     }
 
     pub fn higher(self: Detail) Detail {
-        return if (self == .full) self else @enumFromInt(@intFromEnum(self) - 1);
+        return if (self == .full) self else @fromBackingInt(@intCast(@backingInt(self) - 1));
     }
 
     /// Map a gradient pair, 1 (dimmest) to `brightest`, onto the pairs this

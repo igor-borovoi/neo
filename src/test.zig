@@ -158,7 +158,13 @@ pub fn main(init: std.process.Init) !void {
     // Message layout must never fail or write outside the mask, at any size
     var layer = MessageLayer{};
     defer layer.deinit(allocator);
-    const messages = [_][]const u8{ "", "   ", "HI", "Wake up, Neo...", "supercalifragilisticexpialidocious", "caf\u{e9} \u{65e5}\u{672c}", "{|}~" ** 60 };
+    const long_message = comptime blk: {
+        var buf: [4 * 60]u8 = undefined;
+        for (0..60) |i| @memcpy(buf[i * 4 ..][0..4], "{|}~");
+        const frozen = buf;
+        break :blk frozen;
+    };
+    const messages = [_][]const u8{ "", "   ", "HI", "Wake up, Neo...", "supercalifragilisticexpialidocious", "caf\u{e9} \u{65e5}\u{672c}", &long_message };
     for (messages) |text| {
         try layer.setTemplate(allocator, text);
         for (1..40) |l| {
@@ -288,7 +294,7 @@ pub fn main(init: std.process.Init) !void {
     const Detail = detail.Detail;
     const used = struct {
         fn count(level: Detail) usize {
-            var pair_seen = [_]bool{false} ** 17;
+            var pair_seen: [17]bool = @splat(false);
             var n: usize = 0;
             for (1..16) |p| {
                 const q = level.pair(@intCast(p), 15);

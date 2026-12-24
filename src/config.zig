@@ -7,7 +7,7 @@ pub const MAX_COLORS = 16;
 
 pub const CustomTheme = struct {
     /// The rain as 0xRRGGBB, from the dim tail to the bright head
-    colors: [MAX_COLORS]u24 = default_colors ++ [_]u24{0} ** (MAX_COLORS - default_colors.len),
+    colors: [MAX_COLORS]u24 = default_colors ++ @as([MAX_COLORS - default_colors.len]u24, @splat(0)),
     len: u8 = default_colors.len,
     /// The letters of a message; null shades them like the rain
     message: ?u24 = 0xffd166,

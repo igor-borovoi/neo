@@ -19,7 +19,7 @@ fn findNcursesLib(b: *std.Build) ?[]const u8 {
     if (libdir.len == 0) return null;
 
     // Check if the .so is a linker script (text file) by reading its first bytes
-    const so_path = std.fmt.allocPrint(b.allocator, "{s}/libncursesw.so", .{libdir}) catch return null;
+    const so_path = b.allocator.print("{s}/libncursesw.so", .{libdir}) catch return null;
     defer b.allocator.free(so_path);
 
     var buf: [64]u8 = undefined;
@@ -28,7 +28,7 @@ fn findNcursesLib(b: *std.Build) ?[]const u8 {
     if (head.len >= 4 and std.mem.eql(u8, head[0..4], "\x7fELF")) return null;
 
     // It's a linker script — find the versioned .so
-    const versioned = std.fmt.allocPrint(b.allocator, "{s}/libncursesw.so.6", .{libdir}) catch return null;
+    const versioned = b.allocator.print("{s}/libncursesw.so.6", .{libdir}) catch return null;
     // Verify it exists
     std.Io.Dir.accessAbsolute(io, versioned, .{}) catch {
         b.allocator.free(versioned);
@@ -37,25 +37,21 @@ fn findNcursesLib(b: *std.Build) ?[]const u8 {
     return versioned;
 }
 
-/// Build args needed to link ncurses (and tinfo if .so is a linker script).
-/// Always includes -lm for libc math routines used by the Zig stdlib.
-fn ncursesLinkArgs(b: *std.Build, is_macos: bool) []const []const u8 {
-    if (is_macos) return &.{ "-lncurses", "-lm" };
-    if (findNcursesLib(b)) |lib_path| {
-        return b.allocator.dupe([]const u8, &.{ lib_path, "-ltinfo", "-lm" }) catch @panic("OOM");
-    }
-    return &.{ "-lncursesw", "-lm" };
-}
-
-fn linkNcurses(b: *std.Build, compile: *std.Build.Step.Compile) void {
+fn linkNcurses(b: *std.Build, compile: *std.Build.Step.Compile, macos_sdk: ?[]const u8) void {
     const mod = compile.root_module;
     // Windows uses the Win32 console backend; no curses library involved.
     if (compile.rootModuleTarget().os.tag == .windows) return;
     const is_macos = compile.rootModuleTarget().os.tag == .macos;
     if (is_macos) {
+        // With an explicit target (release CI pins macos.11.0) Zig no longer
+        // finds Apple's SDK by itself; -Dmacos-sdk passes its paths along.
+        if (macos_sdk) |sdk| {
+            mod.addSystemIncludePath(b.graph.cwdRelativePath(b.fmt("{s}/usr/include", .{sdk})));
+            mod.addLibraryPath(b.graph.cwdRelativePath(b.fmt("{s}/usr/lib", .{sdk})));
+        }
         mod.linkSystemLibrary("ncurses", .{});
     } else if (findNcursesLib(b)) |lib_path| {
-        mod.addObjectFile(.{ .cwd_relative = lib_path });
+        mod.addObjectFile(b.graph.cwdRelativePath(lib_path));
         mod.linkSystemLibrary("tinfo", .{});
     } else {
         mod.linkSystemLibrary("ncursesw", .{});
@@ -63,31 +59,29 @@ fn linkNcurses(b: *std.Build, compile: *std.Build.Step.Compile) void {
     mod.link_libc = true;
 }
 
-/// Build via Zig as far as the object file, then link via system `cc`.
-/// Workaround for Linux distros (e.g. Arch w/ GCC 16+) whose CRT objects
-/// contain `.sframe` sections that bundled LLD and Zig's self-hosted linker
-/// can't relocate. The system linker handles them.
-///
-/// Returns the LazyPath of the linked executable so callers can install/run it.
-fn linuxExeViaCc(b: *std.Build, name: []const u8, mod: *std.Build.Module, link_ncurses: bool) std.Build.LazyPath {
-    const obj = b.addObject(.{ .name = name, .root_module = mod });
-    obj.root_module.link_libc = true;
+/// Give `mod` the translate-c modules the curses backend imports: "c"
+/// (ncurses + locale) and, on macOS only, "c_term" (term.h, kept apart
+/// because it defines `lines`/`cols` macros that clash with curses).
+fn addCursesImports(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, macos_sdk: ?[]const u8) void {
+    if (target.result.os.tag == .windows) return;
 
-    // Strip debug info from release builds
-    const release = (mod.optimize orelse .Debug) != .Debug;
-    if (release) mod.strip = true;
+    const tc = b.addTranslateC(.{
+        .root_source_file = b.path("src/c_curses.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    if (macos_sdk) |sdk| tc.addSystemIncludePath(b.graph.cwdRelativePath(b.fmt("{s}/usr/include", .{sdk})));
+    mod.addImport("c", tc.createModule());
 
-    const link = b.addSystemCommand(&.{"cc"});
-    if (release) link.addArg("-s");
-    link.addFileArg(obj.getEmittedBin());
-    const out = link.addPrefixedOutputFileArg("-o", name);
-    // The dev file server needs no ncurses; everything else does.
-    link.addArgs(if (link_ncurses) ncursesLinkArgs(b, false) else &.{"-lm"});
-    return out;
-}
-
-fn addArtifactInstall(b: *std.Build, name: []const u8, src: std.Build.LazyPath) *std.Build.Step.InstallFile {
-    return b.addInstallFileWithDir(src, .bin, name);
+    if (target.result.os.tag == .macos) {
+        const tc_term = b.addTranslateC(.{
+            .root_source_file = b.path("src/c_term.h"),
+            .target = target,
+            .optimize = optimize,
+        });
+        if (macos_sdk) |sdk| tc_term.addSystemIncludePath(b.graph.cwdRelativePath(b.fmt("{s}/usr/include", .{sdk})));
+        mod.addImport("c_term", tc_term.createModule());
+    }
 }
 
 /// Browser build: wasm32-freestanding module plus the static host page,
@@ -96,7 +90,7 @@ fn addWasmStep(b: *std.Build) void {
     const wasm_module = b.createModule(.{
         .root_source_file = b.path("src/wasm_main.zig"),
         .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     const wasm_exe = b.addExecutable(.{ .name = "neo", .root_module = wasm_module });
     wasm_exe.entry = .disabled;
@@ -112,15 +106,16 @@ fn addWasmStep(b: *std.Build) void {
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const macos_sdk = b.option([]const u8, "macos-sdk", "Apple SDK path (xcrun --show-sdk-path) for explicit-target macOS builds");
+    const strip = optimize != .debug;
 
     addWasmStep(b);
-
-    const is_linux = target.result.os.tag == .linux;
 
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
+        .strip = strip,
     });
 
     const test_module = b.createModule(.{
@@ -135,92 +130,50 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    addCursesImports(b, root_module, target, optimize, macos_sdk);
+    addCursesImports(b, test_module, target, optimize, macos_sdk);
+    addCursesImports(b, bench_module, target, optimize, macos_sdk);
+
     // Static file server for the wasm dev workflow. Needs no ncurses — only
     // std.Io networking.
     const serve_module = b.createModule(.{
         .root_source_file = b.path("src/serve.zig"),
         .target = target,
         .optimize = optimize,
+        .strip = strip,
     });
 
-    if (is_linux) {
-        // cc-linked binaries
-        const exe_path = linuxExeViaCc(b, "neo-zig", root_module, true);
-        const install_exe = addArtifactInstall(b, "neo-zig", exe_path);
-        b.getInstallStep().dependOn(&install_exe.step);
+    const exe = b.addExecutable(.{ .name = "neo-zig", .root_module = root_module });
+    linkNcurses(b, exe, macos_sdk);
+    b.installArtifact(exe);
 
-        const test_path = linuxExeViaCc(b, "test-neo", test_module, true);
-        const install_test = addArtifactInstall(b, "test-neo", test_path);
+    const run_cmd = b.addRunArtifact(exe);
+    run_cmd.step.dependOn(b.getInstallStep());
+    run_cmd.addPassthruArgs();
+    const run_step = b.step("run", "Run the app");
+    run_step.dependOn(&run_cmd.step);
 
-        const bench_path = linuxExeViaCc(b, "benchmark-neo", bench_module, true);
-        const install_bench = addArtifactInstall(b, "benchmark-neo", bench_path);
+    const test_exe = b.addExecutable(.{ .name = "test-neo", .root_module = test_module });
+    linkNcurses(b, test_exe, macos_sdk);
+    const test_cmd = b.addRunArtifact(test_exe);
+    const test_step = b.step("test", "Run tests without ncurses");
+    test_step.dependOn(&test_cmd.step);
 
-        const serve_path = linuxExeViaCc(b, "neo-serve", serve_module, false);
-        const install_serve = addArtifactInstall(b, "neo-serve", serve_path);
+    const bench_exe = b.addExecutable(.{ .name = "benchmark-neo", .root_module = bench_module });
+    linkNcurses(b, bench_exe, macos_sdk);
+    const bench_cmd = b.addRunArtifact(bench_exe);
+    bench_cmd.addPassthruArgs();
+    const bench_step = b.step("bench", "Run performance benchmark");
+    bench_step.dependOn(&bench_cmd.step);
 
-        const run_cmd = std.Build.Step.Run.create(b, "run neo-zig");
-        run_cmd.addFileArg(exe_path);
-        run_cmd.step.dependOn(&install_exe.step);
-        if (b.args) |args| run_cmd.addArgs(args);
-        const run_step = b.step("run", "Run the app");
-        run_step.dependOn(&run_cmd.step);
+    const serve_exe = b.addExecutable(.{ .name = "neo-serve", .root_module = serve_module });
+    const serve_cmd = b.addRunArtifact(serve_exe);
+    serve_cmd.addPassthruArgs();
+    const serve_step = b.step("serve", "Serve the wasm bundle over HTTP");
+    serve_step.dependOn(&serve_cmd.step);
 
-        const test_cmd = std.Build.Step.Run.create(b, "run test-neo");
-        test_cmd.addFileArg(test_path);
-        test_cmd.step.dependOn(&install_test.step);
-        const test_step = b.step("test", "Run tests without ncurses");
-        test_step.dependOn(&test_cmd.step);
-
-        const bench_cmd = std.Build.Step.Run.create(b, "run benchmark-neo");
-        bench_cmd.addFileArg(bench_path);
-        bench_cmd.step.dependOn(&install_bench.step);
-        if (b.args) |args| bench_cmd.addArgs(args);
-        const bench_step = b.step("bench", "Run performance benchmark");
-        bench_step.dependOn(&bench_cmd.step);
-
-        const serve_cmd = std.Build.Step.Run.create(b, "run neo-serve");
-        serve_cmd.addFileArg(serve_path);
-        if (b.args) |args| serve_cmd.addArgs(args);
-        const serve_step = b.step("serve", "Serve the wasm bundle over HTTP");
-        serve_step.dependOn(&serve_cmd.step);
-
-        // Build-and-install the server binary without running it, so dev tooling
-        // can launch zig-out/bin/neo-serve directly and manage its lifetime.
-        const serve_bin_step = b.step("serve-bin", "Build the wasm dev file server binary");
-        serve_bin_step.dependOn(&install_serve.step);
-    } else {
-        const exe = b.addExecutable(.{ .name = "neo-zig", .root_module = root_module });
-        linkNcurses(b, exe);
-        b.installArtifact(exe);
-
-        const run_cmd = b.addRunArtifact(exe);
-        run_cmd.step.dependOn(b.getInstallStep());
-        if (b.args) |args| run_cmd.addArgs(args);
-        const run_step = b.step("run", "Run the app");
-        run_step.dependOn(&run_cmd.step);
-
-        const test_exe = b.addExecutable(.{ .name = "test-neo", .root_module = test_module });
-        linkNcurses(b, test_exe);
-        const test_cmd = b.addRunArtifact(test_exe);
-        const test_step = b.step("test", "Run tests without ncurses");
-        test_step.dependOn(&test_cmd.step);
-
-        const bench_exe = b.addExecutable(.{ .name = "benchmark-neo", .root_module = bench_module });
-        linkNcurses(b, bench_exe);
-        const bench_cmd = b.addRunArtifact(bench_exe);
-        if (b.args) |args| bench_cmd.addArgs(args);
-        const bench_step = b.step("bench", "Run performance benchmark");
-        bench_step.dependOn(&bench_cmd.step);
-
-        const serve_exe = b.addExecutable(.{ .name = "neo-serve", .root_module = serve_module });
-        const serve_cmd = b.addRunArtifact(serve_exe);
-        if (b.args) |args| serve_cmd.addArgs(args);
-        const serve_step = b.step("serve", "Serve the wasm bundle over HTTP");
-        serve_step.dependOn(&serve_cmd.step);
-
-        // Build-and-install the server binary without running it, so dev tooling
-        // can launch zig-out/bin/neo-serve directly and manage its lifetime.
-        const serve_bin_step = b.step("serve-bin", "Build the wasm dev file server binary");
-        serve_bin_step.dependOn(&b.addInstallArtifact(serve_exe, .{}).step);
-    }
+    // Build-and-install the server binary without running it, so dev tooling
+    // can launch zig-out/bin/neo-serve directly and manage its lifetime.
+    const serve_bin_step = b.step("serve-bin", "Build the wasm dev file server binary");
+    serve_bin_step.dependOn(&b.addInstallArtifact(serve_exe, .{}).step);
 }

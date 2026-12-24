@@ -97,7 +97,7 @@ If you added that folder to your PATH, remove the entry too. If you installed to
 **neo-zig** works on Linux and other UNIX-like operating systems (macOS, FreeBSD) via ncurses, and natively on Windows 10+ via the built-in console VT support (Windows Terminal recommended).
 
 Required (only if building from source):
-- [Zig](https://ziglang.org/download/) 0.16.0
+- [Zig](https://ziglang.org/download/) 0.17.1
 - ncurses development library (`libncurses-dev` on Debian/Ubuntu, `ncurses` on Arch); not needed on Windows
 
 For Unicode characters, use a font that supports the character set you want to display and ensure your locale is set to UTF-8.

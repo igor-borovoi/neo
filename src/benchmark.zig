@@ -1,9 +1,5 @@
 const std = @import("std");
-const c = @cImport({
-    @cDefine("_XOPEN_SOURCE_EXTENDED", "1");
-    @cInclude("locale.h");
-    @cInclude("ncurses.h");
-});
+const c = @import("c");
 
 const types = @import("types.zig");
 const Cloud = @import("cloud.zig").Cloud;

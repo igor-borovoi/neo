@@ -29,7 +29,7 @@ jobs:
 
       - name: Install Zig
         run: |
-          ZIG_VERSION=0.16.0
+          ZIG_VERSION=0.17.1
           OS=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')
           ARCH=$(uname -m | sed 's/arm64/aarch64/')
           curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${ARCH}-${OS}-${ZIG_VERSION}.tar.xz" \
@@ -47,3 +47,7 @@ jobs:
       - name: Test
         if: matrix.build-args == ''
         run: zig build test
+
+      - name: Build wasm bundle
+        if: matrix.build-args == ''
+        run: zig build wasm

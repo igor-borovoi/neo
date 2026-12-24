@@ -177,7 +177,7 @@ export fn neoOnKey(code: u32, now_ms: f64) u32 {
         },
         else => .none,
     };
-    return @intFromEnum(result);
+    return @backingInt(result);
 }
 
 export fn neoOpsPtr() [*]const u32 {
