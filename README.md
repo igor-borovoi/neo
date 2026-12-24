@@ -246,6 +246,9 @@ http://localhost:8000/?color=gold&charset=katakana&speed=30&seed=42
 # Limit droplets per column
 ./zig-out/bin/neo-zig --droplets=2
 
+# Lighter shading for a slow terminal (auto, the default, lowers it only while the terminal is behind)
+./zig-out/bin/neo-zig --detail=low
+
 # Combine options
 ./zig-out/bin/neo-zig --color=gold --charset=katakana --async -S=30
 ```
@@ -296,6 +299,7 @@ The browser version has no settings file: it shows the same default colors, and 
     --benchmark=SECS   Run in benchmark mode for N seconds
     --seed=NUM         Set random seed for reproducible runs
     --no-glitch        Disable glitch animation
+    --detail=LEVEL     Shading detail: auto, full, plain, medium, low, flat (default: auto)
     --droplets=NUM     Set max droplets per column (default: 3)
 ```
 

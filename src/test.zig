@@ -245,6 +245,66 @@ pub fn main(init: std.process.Init) !void {
     if (editor.handleKey(.{ .char = '\n' }) != .submitted or editor.active) @panic("editor did not submit");
     std.debug.print("editor test passed!\n", .{});
 
+    // Detail: fewer gradient steps at each level, never the head's pair; and the governor lowers the level for a terminal that is
+    // behind, raises it again once it keeps up, and waits longer after a
+    // raise that did not hold
+    const detail = @import("detail.zig");
+    const Detail = detail.Detail;
+    const used = struct {
+        fn count(level: Detail) usize {
+            var pair_seen = [_]bool{false} ** 17;
+            var n: usize = 0;
+            for (1..16) |p| {
+                const q = level.pair(@intCast(p), 15);
+                // Flat is one pair for all, the others only round up
+                if ((q < p and level != .flat) or q > 15) @panic("detail made a pair dimmer or out of range");
+                if (!pair_seen[@intCast(q)]) n += 1;
+                pair_seen[@intCast(q)] = true;
+            }
+            return n;
+        }
+    }.count;
+    if (used(.full) != 15 or used(.plain) != 15 or used(.medium) != 8 or used(.low) != 4 or used(.flat) != 1) {
+        @panic("detail levels use the wrong number of pairs");
+    }
+    if (Detail.low.pair(16, 15) != 16 or Detail.flat.pair(0, 15) != 0) @panic("detail changed a pair outside the gradient");
+    if (Detail.medium.pair(1, 2) != 1) @panic("detail changed a palette too small to reduce");
+    if (Detail.parse("medium") != .medium or Detail.parse("auto") != null) @panic("detail names are wrong");
+
+    const sec = std.time.ns_per_s;
+    const frame_ns = sec / 100;
+    const run = struct {
+        /// Feeds `seconds` of frames, `busy` of each spent writing; returns the level reached
+        fn run(gov: *detail.Governor, start: Detail, seconds: usize, busy: u64) Detail {
+            var level = start;
+            for (0..seconds * 100) |_| {
+                if (gov.frame(frame_ns, busy, level)) |next| level = next;
+            }
+            return level;
+        }
+    }.run;
+    var gov = detail.Governor{};
+    if (run(&gov, .full, 120, frame_ns / 20) != .full) @panic("governor lowered the detail of a terminal that keeps up");
+    if (run(&gov, .full, 1, frame_ns) != .full) @panic("governor reacted to one slow second");
+    if (run(&gov, .full, 1, frame_ns / 20) != .full) @panic("governor did not forget one slow second");
+    if (run(&gov, .full, 2, frame_ns) != .plain) @panic("governor did not lower the detail");
+    if (run(&gov, .plain, 60, frame_ns) != Detail.lowest) @panic("governor did not reach the lowest detail");
+    if (run(&gov, .flat, 9, frame_ns / 20) != .flat) @panic("governor raised the detail too soon");
+    if (run(&gov, .flat, 1, frame_ns / 20) != .low) @panic("governor did not raise the detail");
+    // The raise did not hold: back down, and twice as long until the next try
+    if (run(&gov, .low, 2, frame_ns) != .flat) @panic("governor did not take back a raise");
+    if (run(&gov, .flat, 19, frame_ns / 20) != .flat) @panic("governor did not wait longer after a failed raise");
+    if (run(&gov, .flat, 1, frame_ns / 20) != .low) @panic("governor gave up raising");
+    gov.loadChanged();
+    if (run(&gov, .low, 10, frame_ns / 20) != .medium) @panic("governor kept waiting after the load changed");
+    // One write that blocks for seconds counts as that many slow seconds
+    gov = .{};
+    if (gov.frame(3 * sec, 3 * sec, .full) != .plain) @panic("governor missed a long blocked frame");
+    // A stopped process is not a slow terminal
+    gov = .{};
+    if (gov.frame(3600 * sec, 3600 * sec, .full) != null) @panic("governor took a suspend for a slow terminal");
+    std.debug.print("detail test passed!\n", .{});
+
     std.debug.print("spawnDroplets test passed!\n", .{});
     std.debug.print("Cloud reset test passed!\n", .{});
     std.debug.print("Zig neo core logic working correctly!\n", .{});

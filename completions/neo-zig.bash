@@ -8,6 +8,7 @@ _neo_zig() {
     local colors="green green2 green3 gold red blue cyan yellow orange purple pink pink2 rainbow gray vaporwave custom"
     local charsets="mix katakana ascii extended english digits punc binary hex cyrillic greek arabic hebrew devanagari braille runic"
     local colormodes="mono 0 16 256 32"
+    local details="auto full plain medium low flat"
 
     case "$prev" in
         -c|--color)
@@ -18,6 +19,9 @@ _neo_zig() {
             return ;;
         --colormode)
             COMPREPLY=( $(compgen -W "$colormodes" -- "$cur") )
+            return ;;
+        --detail)
+            COMPREPLY=( $(compgen -W "$details" -- "$cur") )
             return ;;
         -S|--speed|--seed|--droplets|--benchmark|-m|--message)
             # Expect a value — no completions
@@ -37,6 +41,10 @@ _neo_zig() {
             COMPREPLY=( $(compgen -W "$colormodes" -- "${cur#*=}") )
             COMPREPLY=( "${COMPREPLY[@]/#/--colormode=}" )
             return ;;
+        --detail=*)
+            COMPREPLY=( $(compgen -W "$details" -- "${cur#*=}") )
+            COMPREPLY=( "${COMPREPLY[@]/#/--detail=}" )
+            return ;;
         -c=*)
             COMPREPLY=( $(compgen -W "$colors" -- "${cur#*=}") )
             COMPREPLY=( "${COMPREPLY[@]/#/-c=}" )
@@ -48,7 +56,7 @@ _neo_zig() {
     esac
 
     local flags="-h --help -V --version -S --speed -c --color --colormode
-                 -m --message -a --async --charset --no-glitch
+                 -m --message -a --async --charset --no-glitch --detail
                  --seed --droplets --benchmark"
     COMPREPLY=( $(compgen -W "$flags" -- "$cur") )
 }

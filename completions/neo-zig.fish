@@ -4,6 +4,7 @@
 set -l colors green green2 green3 gold red blue cyan yellow orange purple pink pink2 rainbow gray vaporwave custom
 set -l charsets mix katakana ascii extended english digits punc binary hex cyrillic greek arabic hebrew devanagari braille runic
 set -l colormodes mono 0 16 256 32
+set -l details auto full plain medium low flat
 
 complete -c neo-zig -s h -l help        -d 'Show help message'
 complete -c neo-zig -s V -l version     -d 'Print version'
@@ -19,6 +20,7 @@ complete -c neo-zig      -l benchmark   -d 'Run benchmark for N seconds' -r
 complete -c neo-zig -s c -l color       -d 'Set color' -r -a "$colors"
 complete -c neo-zig      -l colormode   -d 'Set color mode' -r -a "$colormodes"
 complete -c neo-zig      -l charset     -d 'Set character set' -r -a "$charsets"
+complete -c neo-zig      -l detail      -d 'Shading detail (default: auto)' -r -a "$details"
 
 # Per-value descriptions for --color
 complete -c neo-zig -s c -l color -n '__fish_seen_argument -s c -l color' -a "green"     -d 'Classic Matrix green'

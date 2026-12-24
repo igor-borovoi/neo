@@ -6,6 +6,7 @@ const MessageLayer = message_mod.MessageLayer;
 const time = @import("time.zig");
 const config = @import("config.zig");
 const palette = @import("palette.zig");
+const Detail = @import("detail.zig").Detail;
 
 pub const MIN_SPEED: f32 = 1.0;
 pub const MAX_SPEED: f32 = 100.0;
@@ -40,6 +41,8 @@ pub const Cloud = struct {
     droplets_per_sec: f32 = 5.0,
     col_stat: std.ArrayList(types.ColumnStatus),
     current_attr: ?types.CharAttr = null,
+    /// How much of the shading is drawn, see detail.zig
+    detail: Detail = .full,
 
     speed: f32 = DEFAULT_SPEED, // User-facing speed setting, see setSpeed()
     chars_per_sec: f32 = DEFAULT_SPEED * CHARS_PER_SEC_PER_SPEED,
@@ -235,6 +238,7 @@ pub const Cloud = struct {
         self.custom_theme = .{};
         self.letter_pair = 0;
         self.current_attr = null;
+        self.detail = .full;
 
         self.lines = 25;
         self.cols = 80;
@@ -296,6 +300,12 @@ pub const Cloud = struct {
     pub fn setSeed(self: *Cloud, s: u64) void {
         self.seed = s;
         self.initial_seed = s;
+    }
+
+    pub fn setDetail(self: *Cloud, new_detail: Detail) void {
+        if (new_detail == self.detail) return;
+        self.detail = new_detail;
+        self.force_draw_everything = true;
     }
 
     pub fn setCharset(self: *Cloud, new_charset: types.Charset) void {
@@ -405,7 +415,7 @@ pub const Cloud = struct {
         const dimmest = @min(@max(@divTrunc(self.num_color_pairs, 2), 2), brightest);
         const range: f32 = @floatFromInt(brightest - dimmest);
         return .{
-            .color_pair = dimmest + @as(c_int, @intFromFloat(@round(brightness * range))),
+            .color_pair = self.detail.pair(dimmest + @as(c_int, @intFromFloat(@round(brightness * range))), brightest),
             .is_bold = true,
         };
     }
@@ -1789,6 +1799,12 @@ pub const Cloud = struct {
             attr.is_bold = false;
         } else if (self.bold_mode == .ALL) {
             attr.is_bold = true;
+        }
+
+        if (self.detail != .full) {
+            attr.is_bold = false;
+            // The head and the tail keep their own pairs
+            if (ct == .MIDDLE) attr.color_pair = self.detail.pair(attr.color_pair, self.num_color_pairs - 1);
         }
 
         switch (self.messageState(line, col)) {

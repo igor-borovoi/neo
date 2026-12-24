@@ -8,10 +8,15 @@ const time = @import("time.zig");
 const controls = @import("controls.zig");
 const config = @import("config.zig");
 const Editor = @import("editor.zig").Editor;
+const detail_mod = @import("detail.zig");
 
 const charsetName = controls.charsetName;
 const cycleCharsetForward = controls.cycleCharsetForward;
 const cycleCharsetBackward = controls.cycleCharsetBackward;
+
+/// No display shows more frames than this, and the rain moves at most 25 rows
+/// a second. Sending more only makes work for the terminal.
+const FRAME_NS: u64 = std.time.ns_per_s / 120;
 
 const PAUSE_NOTICE = " Paused - press Space to resume ";
 /// Long enough to stay up for as long as anyone leaves it paused
@@ -280,6 +285,8 @@ fn printHelp(appName: []const u8, env: *const std.process.Environ.Map) noreturn 
     std.debug.print("      --benchmark=SECS   run benchmark for specified seconds\n", .{});
     std.debug.print("      --seed=NUM         set random seed for reproducible results\n", .{});
     std.debug.print("      --no-glitch        disable glitch animation\n", .{});
+    std.debug.print("      --detail=LEVEL     shading detail: auto, full, plain, medium, low, flat (default: auto)\n", .{});
+    std.debug.print("                         auto lowers it while the terminal cannot keep up with the rain\n", .{});
     std.debug.print("      --droplets=NUM     set maximum number of droplets (default: based on terminal width)\n", .{});
     std.debug.print("\n", .{});
     var dir_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -300,6 +307,7 @@ pub fn main(init: std.process.Init) !void {
 
     var usr_color_mode: types.ColorMode = .INVALID;
     var speed: f32 = cloud_mod.DEFAULT_SPEED;
+    var fixed_detail: ?detail_mod.Detail = null; // null: chosen while running
     var show_help = false;
     var show_version = false;
     var requested_color: ?types.Color = null;
@@ -466,6 +474,22 @@ pub fn main(init: std.process.Init) !void {
                     std.process.exit(1);
                 };
             seed = try std.fmt.parseInt(u64, seed_str, 10);
+        } else if (std.mem.eql(u8, arg, "--detail") or std.mem.startsWith(u8, arg, "--detail=")) {
+            const detail_str = if (std.mem.indexOfScalar(u8, arg, '=')) |eq|
+                arg[eq + 1 ..]
+            else
+                args_iter.next() orelse {
+                    std.debug.print("Error: --detail requires a value\n", .{});
+                    std.process.exit(1);
+                };
+            if (std.mem.eql(u8, detail_str, "auto")) {
+                fixed_detail = null;
+            } else {
+                fixed_detail = detail_mod.Detail.parse(detail_str) orelse {
+                    std.debug.print("Unsupported detail level specified: {s}\n", .{detail_str});
+                    std.process.exit(1);
+                };
+            }
         } else if (std.mem.eql(u8, arg, "--no-glitch")) {
             disable_glitch = true;
         } else if (std.mem.eql(u8, arg, "--droplets") or std.mem.startsWith(u8, arg, "--droplets=")) {
@@ -503,6 +527,7 @@ pub fn main(init: std.process.Init) !void {
     defer cloud.deinit();
 
     cloud.setSpeed(speed);
+    if (fixed_detail) |level| cloud.detail = level;
     cloud.custom_theme = settings.theme;
 
     // Apply requested charset
@@ -571,6 +596,12 @@ pub fn main(init: std.process.Init) !void {
     var notice_width: usize = 0; // cells of row 0 the notification covers
     var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
+    // A benchmark must draw the same thing on every run
+    const auto_detail = fixed_detail == null and !benchmark_mode;
+    var governor = detail_mod.Governor{};
+    var write_ns: u64 = 0; // how long the last frame took to reach the terminal
+    var governed_speed = cloud.speed;
+    var governed_cells = @as(u32, cloud.lines) * cloud.cols;
 
     if (settings.bad_line != 0) {
         var buf: [64]u8 = undefined;
@@ -597,6 +628,21 @@ pub fn main(init: std.process.Init) !void {
 
         // Check for terminal resize every frame
         checkTerminalResize(&cloud);
+
+        if (auto_detail and !cloud.pause) {
+            const cells = @as(u32, cloud.lines) * cloud.cols;
+            if (cloud.speed != governed_speed or cells != governed_cells) {
+                governed_speed = cloud.speed;
+                governed_cells = cells;
+                governor.loadChanged();
+            }
+            if (governor.frame(cur_time.since(prev_time), write_ns, cloud.detail)) |level| {
+                cloud.setDetail(level);
+                var buf: [64]u8 = undefined;
+                const msg = std.fmt.bufPrint(&buf, " Detail: {s} ", .{level.name()}) catch "";
+                notification.setMessage(msg, 3, cur_time);
+            }
+        }
 
         // Initialize benchmark start time on first frame
         if (benchmark_mode and bench_start_time == null) {
@@ -659,11 +705,14 @@ pub fn main(init: std.process.Init) !void {
             cloud.current_attr = null; // the box changed the terminal attributes
         }
 
+        const write_start = time.Instant.now(init.io);
         term.refresh();
+        const frame_end = time.Instant.now(init.io);
+        write_ns = frame_end.since(write_start);
 
         if (!benchmark_mode) {
-            // Uncapped: yield briefly so an idle frame doesn't spin a CPU core
-            time.sleep(init.io, std.time.ns_per_ms);
+            const spent = frame_end.since(cur_time);
+            if (spent < FRAME_NS) time.sleep(init.io, FRAME_NS - spent);
         }
 
         prev_time = cur_time;

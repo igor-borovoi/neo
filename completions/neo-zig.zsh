@@ -3,7 +3,7 @@
 # Place in a directory on your $fpath, e.g. /usr/local/share/zsh/site-functions/
 
 _neo-zig() {
-    local -a colors charsets colormodes
+    local -a colors charsets colormodes details
 
     colors=(
         'green:classic Matrix green'
@@ -50,6 +50,15 @@ _neo-zig() {
         '32:truecolor mode'
     )
 
+    details=(
+        'auto:lower it while the terminal cannot keep up (default)'
+        'full:the whole gradient, with bold'
+        'plain:no bold'
+        'medium:no bold, half of the gradient steps'
+        'low:no bold, a quarter of the gradient steps'
+        'flat:no bold, one color and the head'
+    )
+
     _arguments -s \
         '(-h --help)'{-h,--help}'[show help message]' \
         '(-V --version)'{-V,--version}'[print version]' \
@@ -60,6 +69,7 @@ _neo-zig() {
         '(-a --async)'{-a,--async}'[asynchronous scroll speed]' \
         '--charset=[character set]:charset:->charset' \
         '--no-glitch[disable glitch animation]' \
+        '--detail=[shading detail]:level:->detail' \
         '--seed=[random seed for reproducible output]:seed (integer)' \
         '--droplets=[maximum number of droplets]:count (integer)' \
         '--benchmark=[run benchmark for N seconds]:seconds'
@@ -69,6 +79,8 @@ _neo-zig() {
             _describe 'color' colors ;;
         colormode)
             _describe 'color mode' colormodes ;;
+        detail)
+            _describe 'detail level' details ;;
         charset)
             _describe 'charset' charsets ;;
     esac
