@@ -619,6 +619,10 @@ pub fn main(init: std.process.Init) !void {
     var notification = NotificationState{};
     var editor = Editor{ .ascii_borders = use_ascii };
     var notice_width: usize = 0; // cells of row 0 the notification covers
+    // Detail changes the program makes by itself are announced one row down,
+    // so they never cover the notice for a key pressed at the same moment
+    var auto_notice = NotificationState{};
+    var auto_notice_width: usize = 0;
     var pause_notice_shown = false;
     var prev_time = time.Instant.now(init.io);
     // A benchmark must draw the same thing on every run
@@ -663,9 +667,12 @@ pub fn main(init: std.process.Init) !void {
             if (detail.governor.frame(cur_time.since(prev_time), write_ns, cloud.detail)) |level| {
                 cloud.setDetail(level);
                 var buf: [64]u8 = undefined;
-                const msg = std.fmt.bufPrint(&buf, " Detail: {s} ", .{level.name()}) catch "";
-                notification.setMessage(msg, 3, cur_time);
+                const msg = std.fmt.bufPrint(&buf, " Auto detail: {s} ", .{level.name()}) catch "";
+                auto_notice.setMessage(msg, 3, cur_time);
             }
+        } else if (detail.choice != null) {
+            // A level picked by hand has its own notice, this one is out of date
+            auto_notice.message_len = 0;
         }
 
         // Initialize benchmark start time on first frame
@@ -683,6 +690,11 @@ pub fn main(init: std.process.Init) !void {
         const new_notice_width = if (notification_active) notification.getMessage().len else 0;
         if (new_notice_width < notice_width) cloud.force_draw_everything = true;
         notice_width = new_notice_width;
+        const auto_notice_active = auto_notice.isActive(cur_time) and term.lines() > 1;
+        const new_auto_width = if (auto_notice_active) auto_notice.getMessage().len else 0;
+        if (new_auto_width < auto_notice_width) cloud.force_draw_everything = true;
+        auto_notice_width = new_auto_width;
+        if (auto_notice_active) term.printOverlay(1, 0, auto_notice.getMessage());
         if (notification_active) {
             term.printOverlay(0, 0, notification.getMessage());
         } else if (benchmark_mode) {
